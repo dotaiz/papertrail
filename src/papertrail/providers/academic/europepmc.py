@@ -143,6 +143,11 @@ def parse_result(result: dict[str, Any]) -> Paper | None:
 class EuropePMCProvider(AcademicProvider):
     name = "europepmc"
     label = "Europe PMC"
+    coverage = (
+        "life sciences and medicine, including everything in PubMed: biology, biomedicine, "
+        "clinical research, pharmacology and drug discovery, bioinformatics, public health, "
+        "and bioRxiv and medRxiv preprints"
+    )
 
     async def _fetch_page(
         self,

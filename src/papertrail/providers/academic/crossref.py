@@ -168,6 +168,7 @@ def parse_item(item: dict[str, Any]) -> Paper | None:
 class CrossrefProvider(AcademicProvider):
     name = "crossref"
     label = "Crossref"
+    coverage = "all fields: the DOI registry for most published work"
 
     def _headers(self) -> dict[str, str]:
         """Crossref gives better service to clients that name a contact address.

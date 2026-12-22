@@ -132,6 +132,10 @@ def parse_entry(entry: ET.Element) -> Paper | None:
 class ArxivProvider(AcademicProvider):
     name = "arxiv"
     label = "arXiv"
+    coverage = (
+        "preprints in physics, mathematics, computer science and machine learning, statistics, "
+        "electrical engineering, quantitative biology, quantitative finance and economics"
+    )
 
     async def _fetch_page(
         self,

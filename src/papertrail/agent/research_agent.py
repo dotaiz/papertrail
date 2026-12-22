@@ -56,7 +56,8 @@ log = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[ProgressEvent], None]
 
-GENERAL_SOURCES = {"openalex", "crossref"}  # cross-disciplinary; never skipped by topic
+# Cross-disciplinary indexes: never skipped because of the topic.
+GENERAL_SOURCES = {"openalex", "crossref", "semanticscholar"}
 MAX_FOUNDATIONAL = 5
 FOUNDATIONAL_MIN_SCORE = 60
 FOUNDATIONAL_CANDIDATES = 8
@@ -352,7 +353,7 @@ class ResearchAgent:
     async def _understand(
         self, request: ResearchRequest, llm: LLMProvider | None, limitations: list[str]
     ) -> tuple[TopicAnalysis, LLMProvider | None]:
-        descriptions = {name: p.label for name, p in self.providers.items()}
+        descriptions = {name: f"{p.label} ({p.coverage})" for name, p in self.providers.items()}
         try:
             return await understand_topic(llm, request, descriptions), llm
         except LLMError as exc:

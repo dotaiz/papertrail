@@ -309,13 +309,20 @@ async def test_topic_analysis_can_skip_specialised_sources_but_never_general_one
             "relevant_sources": ["arxiv"]
         }
 
-    agent = make_agent(tmp_path, FakeLLM({"TopicAnalysisOutput": analysis}))
+    llm = FakeLLM({"TopicAnalysisOutput": analysis})
+    agent = make_agent(tmp_path, llm)
     report = await agent.run(request())
     runs = {r.provider: r for r in report.search_log.providers}
     assert "outside the topic's subject area" in runs["europepmc"].skipped_reason
     assert (
         runs["openalex"].queries_run and runs["crossref"].queries_run and runs["arxiv"].queries_run
     )
+    # Semantic Scholar indexes every field, so the topic is never why it was left out.
+    assert "SEMANTIC_SCHOLAR_API_KEY is not set" in runs["semanticscholar"].skipped_reason
+    # The model judges each source by what it covers, not by its name alone.
+    _, asked = llm.prompts_for("TopicAnalysisOutput")[0]
+    assert "- europepmc: Europe PMC (life sciences and medicine, including everything in" in asked
+    assert "- arxiv: arXiv (preprints in physics, mathematics, computer science" in asked
 
 
 async def test_year_window_is_sent_to_every_provider(tmp_path):

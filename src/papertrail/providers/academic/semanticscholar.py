@@ -126,6 +126,7 @@ def parse_paper(record: dict[str, Any]) -> Paper | None:
 class SemanticScholarProvider(AcademicProvider):
     name = "semanticscholar"
     label = "Semantic Scholar"
+    coverage = "all fields"
     requires_key = True
 
     def unavailable_reason(self) -> str | None:

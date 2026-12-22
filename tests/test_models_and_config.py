@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -28,6 +30,19 @@ def clean_env(monkeypatch):
     for name in ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
+
+
+def test_env_example_documents_exactly_the_variables_papertrail_reads():
+    """A setting that is read but not documented, or documented but ignored, is a bug."""
+    example = Path(__file__).parent.parent / ".env.example"
+    if not example.is_file():
+        pytest.skip("not running from a source checkout")
+    documented = {
+        line.split("=", 1)[0]
+        for line in example.read_text(encoding="utf-8").splitlines()
+        if re.fullmatch(r"[A-Z][A-Z0-9_]*=.*", line)
+    }
+    assert documented == OWN_VARIABLES
 
 
 def test_default_window_is_the_last_two_years():

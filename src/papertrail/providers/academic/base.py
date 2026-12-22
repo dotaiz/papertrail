@@ -92,6 +92,7 @@ MIN_TOP_UP = 5
 class AcademicProvider(ABC):
     name: ClassVar[str]
     label: ClassVar[str]
+    coverage: ClassVar[str]  # what the source indexes, in words a model can judge a topic by
     page_size: ClassVar[int] = 50
     requires_key: ClassVar[bool] = False
 

@@ -212,6 +212,7 @@ def parse_work(work: dict[str, Any]) -> Paper | None:
 class OpenAlexProvider(AcademicProvider):
     name = "openalex"
     label = "OpenAlex"
+    coverage = "all fields: journal articles, conference papers, books and preprints"
 
     def _headers(self) -> dict[str, str]:
         key = self.settings.openalex_api_key
