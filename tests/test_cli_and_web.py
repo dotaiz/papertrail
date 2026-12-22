@@ -12,9 +12,9 @@ from papertrail import cli
 from papertrail.agent.research_agent import ResearchAgent
 from papertrail.core.config import Settings
 from papertrail.core.store import SessionStore
-from papertrail.models.research import PeerReviewFilter, current_year
+from papertrail.models.research import PeerReviewFilter
 from papertrail.ui.app import create_app
-from tests.conftest import FakeLLM, make_http
+from tests.conftest import FROZEN_YEAR, FakeLLM, make_http
 from tests.test_agent_end_to_end import default_routes
 
 # --- CLI ---------------------------------------------------------------------------------
@@ -38,7 +38,7 @@ def test_cli_asks_for_depth_and_count_when_not_given(monkeypatch, capsys):
     )
     assert "How many years back" in prompts[0] and "[2]" in prompts[0]
     assert "How many papers" in prompts[1] and "max 50" in prompts[1]
-    assert request.window == (current_year() - 2, current_year())  # Enter keeps the default
+    assert request.window == (FROZEN_YEAR - 2, FROZEN_YEAR)  # Enter keeps the default
     assert request.max_results == 7  # invalid answers are asked again
     assert "between 1 and 50" in capsys.readouterr().out
 
@@ -48,7 +48,7 @@ def test_cli_flags_skip_the_prompts(monkeypatch):
     args = parse("topic words", "--years-back", "5", "-n", "12", "--exclude-preprints", "--open-access",
                  "--sources", "arxiv,crossref", "--types", "preprint", "--no-foundational", "--min-relevance", "60")  # fmt: skip
     request = cli.build_request(args, Settings(llm_provider="none"), interactive=True)
-    assert request.window[0] == current_year() - 5 and request.max_results == 12
+    assert request.window[0] == FROZEN_YEAR - 5 and request.max_results == 12
     assert request.peer_review is PeerReviewFilter.EXCLUDE_PREPRINTS and request.open_access_only
     assert request.sources == ["arxiv", "crossref"] and not request.include_foundational
     assert request.min_relevance == 60
@@ -58,7 +58,7 @@ def test_cli_non_interactive_defaults_and_cap(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("should not prompt"))
     settings = Settings(llm_provider="none")
     request = cli.build_request(parse("topic words"), settings, interactive=False)
-    assert request.max_results == 50 and request.window[0] == current_year() - 2
+    assert request.max_results == 50 and request.window[0] == FROZEN_YEAR - 2
 
     capped = cli.build_request(parse("topic words", "-n", "400"), settings, interactive=False)
     assert capped.max_results == 50
@@ -154,6 +154,7 @@ def test_page_and_static_assets_are_served_with_security_headers(client):
     assert page.headers["x-content-type-options"] == "nosniff"
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/style.css").status_code == 200
+    assert client.get("/static/favicon.svg").headers["content-type"].startswith("image/svg")
     assert "<script>" not in page.text and "onclick=" not in page.text  # CSP-compatible
 
 
@@ -192,7 +193,7 @@ def test_full_session_through_the_web_api(client):
 
     report = client.get(f"/api/sessions/{session_id}").json()
     assert len(report["papers"]) == 6
-    assert report["request"]["year_from"] == current_year() - 2
+    assert report["request"]["year_from"] == FROZEN_YEAR - 2
     assert report["papers"][0]["relevance"]["total"] == 82
     assert [s["id"] for s in client.get("/api/sessions").json()] == [session_id]
 

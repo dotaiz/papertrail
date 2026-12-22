@@ -391,3 +391,24 @@ def test_registry_only_builds_enabled_providers():
         "europepmc",
         "semanticscholar",
     }
+
+
+async def test_no_extra_request_for_a_handful_of_missing_records():
+    def handler(request: httpx.Request) -> httpx.Response:
+        rows = int(request.url.params["rows"])
+        usable = [
+            crossref_item(1000 + int(request.url.params["offset"]) + i) for i in range(rows - 3)
+        ]
+        skipped = [crossref_item(1, type="journal-issue")] * 3
+        return json_response(crossref_payload(usable + skipped))
+
+    http = make_http({"api.crossref.org": handler})
+    papers = await crossref.CrossrefProvider(http, settings_with()).search("topic", FILTERS, 50)
+    assert len(papers) == 47 and len(http.calls) == 1  # 3 short of 50 is not worth another call
+
+    http = make_http({"api.crossref.org": handler})
+    papers = await crossref.CrossrefProvider(http, settings_with()).search("topic", FILTERS, 80)
+    assert [c.url.params["rows"] for c in http.calls] == [
+        "50",
+        "33",
+    ]  # a real shortfall is topped up

@@ -31,6 +31,25 @@ LONG_ABSTRACT = (
 )
 
 
+FROZEN_YEAR = 2026
+
+
+@pytest.fixture(autouse=True)
+def frozen_year(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin "this year" so default search windows always contain the 2025 fixtures.
+
+    Live tests are left on the real calendar.
+    """
+    if request.node.get_closest_marker("live"):
+        return
+    for target in (
+        "papertrail.models.research.current_year",
+        "papertrail.cli.current_year",
+        "papertrail.ui.app.current_year",
+    ):
+        monkeypatch.setattr(target, lambda: FROZEN_YEAR)
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"

@@ -27,21 +27,24 @@ PaperTrail separates three kinds of evidence. This page records which applies to
 |---|---|
 | Command line, full session with OpenAI | Live. Several sessions of 8 to 12 papers: about 250 records retrieved from four sources, de-duplicated, scored, verified, summarised, synthesised and exported to all four formats. |
 | Command line, search-only mode (no LLM) | Live. |
-| Web interface: page, configuration, validation errors, session start, progress stream, saved sessions, exports | Live against a locally running server, and the rendered page was inspected in headless Chrome at desktop and narrow widths. |
+| Web interface, default settings (2 years, 50 papers) | Live, driven through the real page in headless Chrome: the form was filled in and submitted, progress arrived over the event stream, and all four result tabs rendered. 746 records retrieved from OpenAlex, Crossref and arXiv (Europe PMC was skipped as off-topic for a software-engineering question), 561 unique works, 116 scored, 50 selected; 45 verified and 5 unverified for lack of a DOI; 49 abstracts summarised; full synthesis; 25 LLM calls with no failures, refusals or truncation; about 3 minutes. The browser console showed no script errors. |
+| Web interface: configuration endpoint, validation errors, saved sessions, exports, narrow-screen layout | Live against a locally running server; pages inspected in headless Chrome. |
 | MCP server over stdio: handshake, tool listing, `search_papers` | Live with the official MCP Python client. `research_topic` shares the agent code path but was not called through MCP. |
 | `papertrail check` | Live. |
 | `examples/run_research.py` | Live, in search-only mode. |
 
 ## Automated tests
 
-The default `pytest` run contains 170 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`.
+The default `pytest` run contains 171 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
+
+Library versions used for all of the above: openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168, mcp 2.4. Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these.
 
 `pytest -m live` runs 7 further tests against the real services: one search per academic source, DOI verification against the real registries, and one structured LLM call. On 22 December 2026, 6 passed and 1 (Semantic Scholar) was skipped for lack of a key.
 
 ## Not covered
 
 - Behaviour under sustained heavy use of the public API allowances.
-- Sessions of the full 50 papers with a live LLM (the largest live session was 12 papers).
+- More than one live session at the full 50 papers. The one that was run completed cleanly, but one run cannot show how often an LLM call fails or is cut off at that size.
 - Browsers other than Chrome.
 - Windows (developed and run on macOS; CI runs on Linux).
 

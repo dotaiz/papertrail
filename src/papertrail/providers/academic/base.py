@@ -57,6 +57,9 @@ def paper_key(
     return f"title:{normalize_title(title)[:120]}"
 
 
+MIN_TOP_UP = 5
+
+
 class AcademicProvider(ABC):
     name: ClassVar[str]
     label: ClassVar[str]
@@ -74,14 +77,19 @@ class AcademicProvider(ABC):
     async def search(
         self, query: str, filters: SearchFilters, limit: int, *, use_cache: bool = True
     ) -> list[Paper]:
-        """Search and paginate until ``limit`` records are collected or results run out."""
+        """Search and paginate until ``limit`` records are collected or results run out.
+
+        A page can yield fewer usable records than requested (editorials, records
+        without a title). Another request is made only if at least ``MIN_TOP_UP``
+        records are still missing, so a slow API is not called again for one or two.
+        """
         papers: list[Paper] = []
         cursor: str | None = None
         while len(papers) < limit:
             size = min(self.page_size, limit - len(papers))
             page, cursor = await self._fetch_page(query, filters, cursor, size, use_cache)
             papers.extend(page)
-            if cursor is None or not page:
+            if cursor is None or not page or limit - len(papers) < MIN_TOP_UP:
                 break
         return papers[:limit]
 

@@ -211,7 +211,7 @@ Both providers sit behind one small interface and return schema-validated struct
 
 With Anthropic, PaperTrail asks the API to retry a declined request on a fallback model (Anthropic's server-side fallback beta). Set `ANTHROPIC_REFUSAL_FALLBACK=false` to turn that off.
 
-A 12-paper session makes roughly 10 to 12 LLM calls; a 50-paper session makes about 25.
+A 12-paper session makes roughly 10 to 12 LLM calls and takes about a minute and a half; a 50-paper session makes about 25 calls and takes about three minutes. Most of the waiting is on the academic APIs, which PaperTrail queries slowly on purpose to respect their rate limits.
 
 ## Exports
 

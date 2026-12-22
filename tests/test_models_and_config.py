@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from papertrail.core.config import load_settings
 from papertrail.core.errors import ConfigError
-from papertrail.models.research import MAX_RESULTS_HARD_CAP, ResearchRequest, current_year
+from papertrail.models.research import MAX_RESULTS_HARD_CAP, ResearchRequest
+from tests.conftest import FROZEN_YEAR
 
 ENV_VARS = [
     "LLM_PROVIDER", "OPENAI_API_KEY", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL",
@@ -25,13 +26,13 @@ def clean_env(monkeypatch):
 
 def test_default_window_is_the_last_two_years():
     request = ResearchRequest(topic="graph neural networks")
-    assert request.window == (current_year() - 2, current_year())
+    assert request.window == (FROZEN_YEAR - 2, FROZEN_YEAR)
     assert request.max_results == MAX_RESULTS_HARD_CAP == 50
 
 
 def test_years_back_and_explicit_years():
-    assert ResearchRequest(topic="topic x", years_back=5).window[0] == current_year() - 5
-    assert ResearchRequest(topic="topic x", years_back=0).window == (current_year(), current_year())
+    assert ResearchRequest(topic="topic x", years_back=5).window[0] == FROZEN_YEAR - 5
+    assert ResearchRequest(topic="topic x", years_back=0).window == (FROZEN_YEAR, FROZEN_YEAR)
     assert ResearchRequest(topic="topic x", year_from=2010, year_to=2015).window == (2010, 2015)
 
 
