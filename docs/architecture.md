@@ -100,6 +100,8 @@ With no LLM, or fewer than two papers, the synthesis contains only counts by yea
 | `GET /api/sessions`, `GET`/`DELETE /api/sessions/{id}` | Saved sessions |
 | `GET /api/sessions/{id}/export?format=` | Markdown, CSV, JSON or BibTeX download |
 
+Every request passes one guard first. The `Host` header must name this computer (`127.0.0.1`, `localhost` or `::1`), and a request whose `Origin` is not the page's own, or that the browser marks as cross-site, is refused with 403. The page has no login, so this is what keeps other websites in the same browser from using it. Binding to a network address with `--host` drops the `Host` check only.
+
 The page is plain HTML, CSS and JavaScript with no framework and no build step. A link of the form `/#session=<id>&tab=synthesis` reopens a saved session.
 
 ## Error handling
@@ -108,6 +110,8 @@ The page is plain HTML, CSS and JavaScript with no framework and no build step. 
 |---|---|
 | Missing or inconsistent configuration | `ConfigError` with a message naming the variable; exit code 2 on the command line |
 | A source times out, rate-limits or returns nonsense | Recorded on that source's `ProviderRun`; the session continues with the others |
+| No source can be reached at all (usually no network) | The report says so first; the command line prints each source's error and exits with code 1; the page shows the same instead of "no papers met the filters" |
+| The web port is already taken | `papertrail serve` says so and suggests another port instead of starting |
 | OpenAlex's allowance is used up | Each OpenAlex step (search, background search, impact lookup) stops at its first refused request, so a session spends at most three requests finding out; a long `Retry-After` is never waited out. The other sources carry on, impact shows as unavailable, and the report suggests setting `OPENALEX_API_KEY` |
 | Every source fails, or nothing is found | An empty report that says so |
 | LLM key rejected | The session continues in search-only mode and says so |

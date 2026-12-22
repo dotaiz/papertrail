@@ -23,6 +23,7 @@ from papertrail.providers.academic.base import (
     AcademicProvider,
     SearchFilters,
     paper_key,
+    parse_records,
     plain_query,
 )
 
@@ -158,6 +159,6 @@ class SemanticScholarProvider(AcademicProvider):
             if isinstance(data, dict) and data.get("total") == 0:
                 return [], None
             raise ProviderError(self.name, "malformed", "response has no 'data' list")
-        papers = [p for p in (parse_paper(r) for r in records if isinstance(r, dict)) if p]
+        papers = parse_records((r for r in records if isinstance(r, dict)), parse_paper, self.name)
         next_offset = data.get("next")
         return papers, (str(next_offset) if isinstance(next_offset, int) else None)

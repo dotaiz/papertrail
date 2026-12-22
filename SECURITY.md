@@ -36,6 +36,14 @@ Titles, abstracts and metadata are written by third parties and could contain te
 - Redirects are not followed.
 - URLs found in paper metadata are shown to the user as links but are never fetched by PaperTrail.
 
+### Other websites open in your browser
+
+The web page has no login, so the server itself has to make sure that only that page can use it.
+
+- Requests are answered only when they are addressed to `127.0.0.1` or `localhost`. This defeats DNS rebinding, where a hostile site points its own domain name at your machine so that your browser treats the two as the same site.
+- Requests that the browser marks as coming from another origin (the `Origin` and `Sec-Fetch-Site` headers) are refused. A page on another site therefore cannot start a session on your API key, delete a saved session or read the API.
+- If you bind the server to a network address with `--host`, the first check is dropped, because the server cannot know what name you will reach it by. The second still applies. PaperTrail prints a warning when you do this.
+
 ### Malicious content in the browser
 
 - All external text is inserted with `textContent`, never as HTML.

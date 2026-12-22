@@ -14,7 +14,7 @@ from papertrail.core.config import Settings
 from papertrail.core.store import SessionStore
 from papertrail.models.research import PeerReviewFilter
 from papertrail.ui.app import create_app
-from tests.conftest import FROZEN_YEAR, FakeLLM, make_http
+from tests.conftest import FROZEN_YEAR, LOCAL, FakeLLM, make_http
 from tests.test_agent_end_to_end import default_routes
 
 # --- CLI ---------------------------------------------------------------------------------
@@ -118,6 +118,68 @@ def test_cli_research_command_end_to_end(monkeypatch, tmp_path, capsys):
     assert cli.main(["--env-file", str(tmp_path / "none.env"), "export", "nope"]) == 1
 
 
+def test_cli_says_when_the_sources_cannot_be_reached(monkeypatch, tmp_path, capsys):
+    """Offline, the command line must not claim that no papers met the filters."""
+    down = lambda request: httpx.Response(503)  # noqa: E731
+
+    def agent_without_network(settings, **kwargs):
+        http = make_http({host: down for host in default_routes()})
+        return ResearchAgent(settings, http=http, **kwargs)
+
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("papertrail.agent.research_agent.ResearchAgent", agent_without_network)
+    monkeypatch.setenv("PAPERTRAIL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    out_dir = tmp_path / "out"
+    argv = ["--env-file", str(tmp_path / "none.env"), "research", "valid topic words", "-y"]
+    assert cli.main([*argv, "-n", "5", "-o", str(out_dir)]) == 1
+    output = capsys.readouterr().out
+    assert "could not be reached" in output and "internet connection" in output
+    assert "openalex: HTTP 503" in output
+    assert "No papers met the filters" not in output
+    assert not out_dir.exists()  # nothing worth exporting
+
+
+def test_serve_refuses_a_port_that_is_already_taken(tmp_path, capsys):
+    import socket
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen(1)
+        port = taken.getsockname()[1]
+        code = cli.main(["--env-file", str(tmp_path / "none.env"), "serve", "--port", str(port)])
+    error = capsys.readouterr().err
+    assert code == 1
+    assert f"Port {port} is already in use" in error and f"--port {port + 1}" in error
+
+
+def test_serve_can_open_the_browser_and_only_restricts_hosts_on_loopback(monkeypatch, tmp_path):
+    import time
+
+    from papertrail.ui import app as web
+
+    started, opened = [], []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: started.append(kwargs))
+    monkeypatch.setattr(web.webbrowser, "open", opened.append)
+    monkeypatch.setattr(web, "OPEN_DELAY_SECONDS", 0)
+    monkeypatch.setattr(web, "_something_listens", lambda host, port: False)
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    env = ["--env-file", str(tmp_path / "none.env")]
+
+    assert cli.main([*env, "serve", "--port", "8123"]) == 0
+    assert started[-1] == {"host": "127.0.0.1", "port": 8123, "log_level": "warning"}
+    time.sleep(0.05)
+    assert opened == []  # only when asked
+
+    assert cli.main([*env, "serve", "--port", "8123", "--open"]) == 0
+    for _ in range(100):
+        if opened:
+            break
+        time.sleep(0.01)
+    assert opened == ["http://127.0.0.1:8123"]
+
+
 # --- web API -----------------------------------------------------------------------------
 
 
@@ -130,7 +192,7 @@ def client(tmp_path):
     agent = ResearchAgent(
         settings, http=make_http(default_routes()), llm=FakeLLM(), store=SessionStore(tmp_path)
     )
-    with TestClient(create_app(settings, agent)) as test_client:
+    with TestClient(create_app(settings, agent), base_url=LOCAL) as test_client:
         yield test_client
 
 
@@ -214,6 +276,66 @@ def test_full_session_through_the_web_api(client):
     assert client.get("/api/sessions/..%2F..%2Fsecrets").status_code == 404
 
 
+def test_other_websites_cannot_use_the_local_server(tmp_path):
+    """The page has no login, so a site open in the same browser must get nowhere."""
+    settings = Settings(data_dir=tmp_path, llm_provider="none")
+    agent = ResearchAgent(
+        settings, http=make_http(default_routes()), llm=FakeLLM(), store=SessionStore(tmp_path)
+    )
+    body = {"topic": "valid topic", "max_results": 3}
+    with TestClient(create_app(settings, agent), base_url=LOCAL) as client:
+        # DNS rebinding: a hostile domain is pointed at 127.0.0.1, so the browser treats
+        # its pages as same-origin with the server. Only the Host header gives it away.
+        for host in ("evil.example:8765", "localhost.evil.example", "127.0.0.1.evil.example:8765"):
+            for path in ("/", "/api/sessions", "/api/config", "/static/app.js"):
+                refused = client.get(path, headers={"Host": host})
+                assert refused.status_code == 403, (host, path)
+            assert (
+                client.post("/api/research", json=body, headers={"Host": host}).status_code == 403
+            )
+
+        # A cross-site page posting to the server: the browser names the page in Origin.
+        for origin in (
+            "https://evil.example",
+            "http://127.0.0.1:9999",
+            "http://localhost:8765",
+            "null",
+        ):
+            refused = client.post("/api/research", json=body, headers={"Origin": origin})
+            assert refused.status_code == 403, origin
+            assert client.delete("/api/sessions/x", headers={"Origin": origin}).status_code == 403
+        # ... and cross-site reads of the API, which carry no Origin on a plain GET.
+        cross = {"Sec-Fetch-Site": "cross-site"}
+        assert client.get("/api/sessions", headers=cross).status_code == 403
+        assert client.get("/", headers=cross).status_code == 200  # following a link to the page
+
+        assert client.get("/api/sessions").json() == []  # nothing above started a session
+
+        # The page itself, under each name this computer answers to, and tools such as curl.
+        same = {"Origin": LOCAL, "Sec-Fetch-Site": "same-origin"}
+        started = client.post("/api/research", json=body, headers=same)
+        assert started.status_code == 202
+        wait_for_job(client, started.json()["job_id"])
+        for host in (
+            "localhost:8765",
+            "localhost",
+            "[::1]:8765",
+            "127.0.0.1:9000",
+            "LOCALHOST:8765",
+        ):
+            assert client.get("/api/config", headers={"Host": host}).status_code == 200, host
+        named = {"Host": "localhost:8765", "Origin": "http://localhost:8765"}
+        assert client.get("/api/sessions", headers=named).status_code == 200
+        assert len(client.get("/api/sessions").json()) == 1  # no Origin, no Sec-Fetch-Site
+
+    # Bound to a network address on purpose (with a printed warning): any Host is accepted,
+    # but a request sent by a page from another origin is still refused.
+    with TestClient(create_app(settings, agent, allowed_hosts=None), base_url=LOCAL) as client:
+        assert client.get("/api/config", headers={"Host": "192.168.1.20:8765"}).status_code == 200
+        lan = {"Host": "192.168.1.20:8765", "Origin": "https://evil.example"}
+        assert client.post("/api/research", json=body, headers=lan).status_code == 403
+
+
 def test_only_one_session_runs_at_a_time_and_failures_reach_the_page(tmp_path):
     async def slow(request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0.3)
@@ -227,7 +349,7 @@ def test_only_one_session_runs_at_a_time_and_failures_reach_the_page(tmp_path):
     agent = ResearchAgent(
         settings, http=make_http({"api.openalex.org": slow}), store=FullDisk(tmp_path)
     )
-    with TestClient(create_app(settings, agent)) as client:
+    with TestClient(create_app(settings, agent), base_url=LOCAL) as client:
         first = client.post("/api/research", json={"topic": "valid topic"})
         second = client.post("/api/research", json={"topic": "another topic"})
         assert first.status_code == 202 and second.status_code == 409

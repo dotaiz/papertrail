@@ -3,6 +3,11 @@
 Research runs as a background task; the page follows it through a
 server-sent-events stream of the agent's real progress events. The server binds
 to 127.0.0.1 by default and has no authentication: it is a single-user local tool.
+
+Having no login means other websites open in the same browser must not be able to
+use it. Two checks see to that: requests must be addressed to this computer by
+name (which defeats DNS rebinding, where a hostile domain is pointed at 127.0.0.1),
+and requests sent by a page from another origin are refused.
 """
 
 from __future__ import annotations
@@ -10,18 +15,21 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
-from collections.abc import AsyncIterator
+import socket
+import threading
+import webbrowser
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from papertrail import __version__
 from papertrail.agent.research_agent import ResearchAgent
 from papertrail.core.config import Settings
-from papertrail.core.errors import PaperTrailError
+from papertrail.core.errors import ConfigError, PaperTrailError
 from papertrail.core.store import SessionStore, SessionSummary
 from papertrail.models.paper import PublicationType
 from papertrail.models.research import (
@@ -36,6 +44,16 @@ from papertrail.skills.export import EXPORT_FORMATS, FILE_EXTENSIONS, MEDIA_TYPE
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_FINISHED_JOBS = 20
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+OPEN_DELAY_SECONDS = 1.0  # give the server a moment before the browser asks for the page
+
+
+def host_name(header: str) -> str:
+    """The name in a Host header, without the port: ``[::1]:8765`` gives ``::1``."""
+    host = header.strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if ":" in host else host
 
 
 @dataclass
@@ -54,7 +72,14 @@ class Job:
         self.changed.set()
 
 
-def create_app(settings: Settings, agent: ResearchAgent | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    agent: ResearchAgent | None = None,
+    *,
+    allowed_hosts: Collection[str] | None = LOOPBACK_HOSTS,
+) -> FastAPI:
+    """Build the app. ``allowed_hosts`` lists the names it may be addressed by;
+    ``None`` accepts any (used only when the user binds to a network address)."""
     app = FastAPI(title="PaperTrail", version=__version__, docs_url=None, redoc_url=None)
     store = SessionStore(settings.data_dir)
     research_agent = agent or ResearchAgent(settings, store=store)
@@ -169,7 +194,25 @@ def create_app(settings: Settings, agent: ResearchAgent | None = None) -> FastAP
         )
 
     @app.middleware("http")
-    async def security_headers(request, call_next):  # type: ignore[no-untyped-def]
+    async def guard(request, call_next):  # type: ignore[no-untyped-def]
+        host = request.headers.get("host", "")
+        if allowed_hosts is not None and host_name(host) not in allowed_hosts:
+            return PlainTextResponse(
+                "PaperTrail only answers requests addressed to this computer "
+                "(127.0.0.1 or localhost).",
+                status_code=403,
+            )
+        # A browser names the page a request came from in Origin (always, for anything
+        # but a plain GET) and says in Sec-Fetch-Site whether that page is another site.
+        # Tools such as curl send neither header and are let through.
+        origin = request.headers.get("origin")
+        cross_site = request.headers.get("sec-fetch-site", "").lower() == "cross-site"
+        if (origin is not None and origin != f"{request.url.scheme}://{host}") or (
+            cross_site and request.url.path.startswith("/api/")
+        ):
+            return PlainTextResponse(
+                "Requests from other websites are not accepted.", status_code=403
+            )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -186,13 +229,43 @@ def create_app(settings: Settings, agent: ResearchAgent | None = None) -> FastAP
     return app
 
 
-def serve(settings: Settings, host: str = "127.0.0.1", port: int = 8765) -> None:
+def _something_listens(host: str, port: int) -> bool:
+    """True if a connection to the port succeeds, i.e. a server is already there."""
+    target = "127.0.0.1" if host in {"0.0.0.0", "localhost"} else "::1" if host == "::" else host  # noqa: S104
+    try:
+        with socket.create_connection((target, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def serve(
+    settings: Settings, host: str = "127.0.0.1", port: int = 8765, *, open_browser: bool = False
+) -> None:
     import uvicorn
 
-    if host not in {"127.0.0.1", "localhost", "::1"}:
+    if host not in LOOPBACK_HOSTS:
         print(
             f"Warning: binding to {host} exposes PaperTrail, which has no authentication, "
-            "to other machines on your network."
+            "to other machines on your network.",
+            flush=True,
         )
-    print(f"PaperTrail is running at http://{host}:{port}  (Ctrl+C to stop)")
-    uvicorn.run(create_app(settings), host=host, port=port, log_level="warning")
+    if _something_listens(host, port):
+        raise ConfigError(
+            f"Port {port} is already in use on this computer. PaperTrail may already be "
+            f"running there (try opening http://127.0.0.1:{port}), or another program has "
+            f"the port. To use a different one:  papertrail serve --port {port + 1}"
+        )
+    loopback = host in LOOPBACK_HOSTS
+    shown = f"[{host}]" if ":" in host else host
+    # Flushed so the address shows at once even when output goes to a file or a pipe.
+    print(f"PaperTrail is running at http://{shown}:{port}  (Ctrl+C to stop)", flush=True)
+    if open_browser:
+        local = shown if loopback else "127.0.0.1"
+        timer = threading.Timer(
+            OPEN_DELAY_SECONDS, webbrowser.open, args=(f"http://{local}:{port}",)
+        )
+        timer.daemon = True
+        timer.start()
+    app = create_app(settings, allowed_hosts=LOOPBACK_HOSTS if loopback else None)
+    uvicorn.run(app, host=host, port=port, log_level="warning")

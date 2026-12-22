@@ -102,6 +102,14 @@ def test_title_matching_rules():
     m2 = make_paper("Federated learning: a short survey", doi="10.1/m2", authors=("Bob Other",))
     m3 = make_paper("Federated learning: a short survey", doi=None, authors=("Example, Ada",))
     assert len(deduplicate([m1, m2, m3])) == 2
+    # A formula spaced differently by two sources does not make two works.
+    f1 = make_paper("Ionic conductivity in the model solid electrolyte Li15P4S16Cl3", doi="10.1/f")
+    f2 = make_paper(
+        "Ionic conductivity in the model solid electrolyte Li 15 P 4 S 16 Cl 3",
+        doi=None,
+        source="europepmc",
+    )
+    assert len(deduplicate([f1, f2])) == 1
 
 
 def test_distinct_papers_stay_distinct_and_retraction_survives_merge():
@@ -227,4 +235,32 @@ async def test_unexpected_record_shapes_do_not_sink_the_search():
     papers, runs = await search_literature(providers, ["q"], SearchFilters(), 5)
     by_name = {run.provider: run for run in runs}
     assert [p.sources for p in papers] == [["crossref"]]
-    assert "unexpected" in by_name["openalex"].errors[0]
+    # The odd record is skipped on its own; it is not an error for the whole source.
+    assert by_name["openalex"].errors == [] and by_name["openalex"].records_retrieved == 0
+
+
+@pytest.mark.anyio
+async def test_one_odd_record_does_not_cost_a_source_its_other_records(caplog):
+    odd_openalex = openalex_work(1) | {"primary_location": "nowhere", "ids": ["x"]}
+    odd_crossref = crossref_item(7) | {"author": "nobody", "issued": {"date-parts": "soon"}}
+    odd_europepmc = {"title": "Example study", "authorList": "none", "pubYear": {"y": 1}}
+    routes = {
+        "api.openalex.org": lambda r: json_response(
+            {"results": [openalex_work(2), odd_openalex, "junk", openalex_work(3)]}
+        ),
+        "api.crossref.org": lambda r: json_response(
+            crossref_payload([odd_crossref, crossref_item(8)])
+        ),
+        "www.ebi.ac.uk": lambda r: json_response({"resultList": {"result": [odd_europepmc]}}),
+    }
+    settings = Settings(
+        llm_provider="none", enabled_providers=["openalex", "crossref", "europepmc"]
+    )
+    providers = build_providers(settings, make_http(routes))
+    with caplog.at_level("WARNING"):
+        papers, runs = await search_literature(providers, ["q"], SearchFilters(), 5)
+    kept = {run.provider: run.records_retrieved for run in runs}
+    assert kept["openalex"] == 2 and kept["crossref"] >= 1
+    assert all(run.errors == [] for run in runs)
+    assert len(papers) == sum(kept.values())
+    assert "openalex: skipped 1 record(s) with an unexpected shape" in caplog.text

@@ -10,6 +10,7 @@ It is built to be trusted rather than impressive: every paper comes from a real 
 
 ## Contents
 
+- [Who it is for, and why](#who-it-is-for-and-why)
 - [What it does](#what-it-does)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
@@ -19,16 +20,24 @@ It is built to be trusted rather than impressive: every paper comes from a real 
 - [Impact signals: finding the well-regarded papers](#impact-signals-finding-the-well-regarded-papers)
 - [How PaperTrail avoids making things up](#how-papertrail-avoids-making-things-up)
 - [Academic sources](#academic-sources)
-- [LLM providers](#llm-providers)
+- [LLM providers and what a session costs](#llm-providers-and-what-a-session-costs)
 - [Exports](#exports)
 - [Architecture](#architecture)
 - [Optional: MCP server](#optional-mcp-server)
 - [Development and testing](#development-and-testing)
+- [Troubleshooting](#troubleshooting)
 - [Security](#security)
+- [Academic integrity and responsible use](#academic-integrity-and-responsible-use)
 - [Limitations](#limitations)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
+
+## Who it is for, and why
+
+PaperTrail is for people who read research for a living or are learning to: PhD students starting a literature review, researchers moving into a neighbouring field, and engineers or analysts who need to know what has actually been published on a question.
+
+General-purpose chatbots are quick at this and often wrong. They invent references, blur what a paper found with what they guess it found, and give no account of where they looked. PaperTrail makes the opposite trade. It is slower and narrower, but every paper is a real record from an academic database, every summary is tied to an abstract you can read, and every search tells you what it covered and what it missed. It gives you a place to start reading. It does not do the reading for you.
 
 ## What it does
 
@@ -49,20 +58,27 @@ A complete report from a real session is in [`examples/sample-report.md`](exampl
 
 ## Quick start
 
-PaperTrail needs Python 3.11 or newer.
+You need:
+
+- **Python 3.11 or newer.** `python3 --version` shows what you have; [python.org](https://www.python.org/downloads/) has installers.
+- **Git**, to download the code.
+- **An internet connection.** The academic databases need no account and no key.
+- **An API key from OpenAI or Anthropic**, if you want summaries and the written overview. This part is optional and costs money per session; see [what a session costs](#llm-providers-and-what-a-session-costs).
 
 ```bash
 git clone <repository-url> papertrail
 cd papertrail
 
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e .
 
-cp .env.example .env               # then add your OpenAI or Anthropic key to .env
-papertrail check                   # confirms your setup with one live call per service
-papertrail serve                   # opens the web interface on http://127.0.0.1:8765
+cp .env.example .env               # then open .env and add your OpenAI or Anthropic key
+papertrail check                   # tests your setup with one small request per service
+papertrail serve --open            # starts the web page and opens it in your browser
 ```
+
+The page lives at http://127.0.0.1:8765. Leave the terminal open while you use it, and press Ctrl+C there to stop. To come back another day: `cd papertrail`, `source .venv/bin/activate`, `papertrail serve --open`.
 
 Or stay in the terminal:
 
@@ -71,6 +87,8 @@ papertrail research "federated learning in medical imaging"
 ```
 
 No API key yet? PaperTrail still works in **search-only mode**: it finds, de-duplicates, verifies and exports papers and estimates relevance from keyword overlap. It writes summaries and the literature overview only when an LLM key is configured.
+
+PaperTrail is installed from the folder you cloned. Do not run `pip install papertrail`: the package with that name on PyPI is an unrelated project.
 
 ## Configuration
 
@@ -96,6 +114,7 @@ Only the key for the selected provider is required. If you name a provider and i
 
 ```bash
 papertrail serve            # http://127.0.0.1:8765
+papertrail serve --open     # the same, and opens the page in your browser
 papertrail serve --port 9000
 ```
 
@@ -110,7 +129,7 @@ While a session runs you see real progress from each stage (searching, scoring, 
 
 Each paper card shows the score, a reason for the match, its impact level, verification status, how much text was available, and links to the DOI, the publisher page and an open-access copy when one exists. Sessions are saved on your machine and listed at the bottom of the page.
 
-The server listens on your own computer only (`127.0.0.1`) and has no login. Do not expose it to a network.
+The server listens on your own computer only (`127.0.0.1`) and has no login. It refuses requests that come from other websites open in your browser. Do not expose it to a network.
 
 ## Using the command line
 
@@ -195,7 +214,7 @@ A paper gets the higher of its citation level and its venue level. Repositories 
 
 How to use it:
 
-- **"Where to start"** lists up to five papers with relevance of 75 or more and high or exceptional impact.
+- **"Where to start"** lists up to five papers that the LLM scored 75 or more for relevance and that have high or exceptional impact. It is left out in search-only mode, where relevance is only a keyword estimate.
 - **Sort by impact** in the web page, or read the impact column in the Markdown and CSV exports.
 - **Filter** with `--min-impact high` or `--min-citations 20` (also under *More filters*). Combine with `--exclude-preprints` for published work only.
 - Impact only breaks ties in the ranking. Two papers with the same relevance score are ordered by impact; a more relevant paper always comes first.
@@ -207,7 +226,7 @@ What it cannot do:
 - **It lags.** With the default two-year window most papers are too new to have citations, so the venue does most of the work and many preprints read "too early to tell". An impact filter will remove those, including good ones.
 - **Venue rates are rough.** They differ between fields, and OpenAlex's venue records are imperfect, especially for conference proceedings.
 - **Versions are merged.** When a preprint and its published version are found together, the citation count shown is that of the more cited version; if that is not the version the percentile describes, the level is based on the plain count and says so.
-- **It depends on OpenAlex.** If OpenAlex is not among the sources, or its allowance is used up, impact is shown as unavailable rather than guessed.
+- **It depends on OpenAlex.** Without OpenAlex (not among the sources, or its allowance used up) there is no percentile and no venue data. The level then rests only on the plain citation count another source reported, the explanation says so, and a paper with no count shows "no impact data".
 
 ## How PaperTrail avoids making things up
 
@@ -236,7 +255,7 @@ PaperTrail uses official public APIs only. It does not scrape websites or work a
 
 Semantic Scholar is skipped unless `SEMANTIC_SCHOLAR_API_KEY` is set, because keyless requests were consistently rate limited during development.
 
-**Running with no source keys at all.** Only an LLM key is needed for the full experience; OpenAlex, Crossref, arXiv and Europe PMC all work without one. The one thing to know is that keyless OpenAlex requests draw on a small daily allowance shared by everyone on the same network address: enough for roughly a dozen full sessions a day (a 50-paper session was measured at 7% of it; repeats within 24 hours come from the local cache and cost nothing). When it runs out, PaperTrail keeps going with the other three sources, says so in the report, and shows impact as unavailable. A free OpenAlex key (`OPENALEX_API_KEY`) raises the allowance about tenfold.
+**Running with no source keys at all.** Only an LLM key is needed for the full experience; OpenAlex, Crossref, arXiv and Europe PMC all work without one. The one thing to know is that keyless OpenAlex requests draw on a small daily allowance shared by everyone on the same network address: enough for roughly a dozen full sessions a day (a 50-paper session was measured at 7% of it; repeats within 24 hours come from the local cache and cost nothing). When it runs out, PaperTrail keeps going with the other three sources, says so in the report, and bases impact on plain citation counts where another source supplies one. A free OpenAlex key (`OPENALEX_API_KEY`) raises the allowance about tenfold.
 
 PaperTrail spaces its requests to respect each service's published limits (for example one request every three seconds for arXiv), retries a bounded number of times, and caches responses locally for 24 hours.
 
@@ -328,6 +347,25 @@ The default test run never touches the network. Academic APIs are replaced by a 
 
 What has been validated against live services is listed in [`docs/validation.md`](docs/validation.md).
 
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `pip install -e .` fails with "requires a different Python" | Your Python is older than 3.11. Install a newer one, then create the environment with it, for example `python3.12 -m venv .venv`. |
+| `papertrail: command not found` | The virtual environment is not active. In the project folder run `source .venv/bin/activate` (Windows: `.venv\Scripts\activate`). |
+| `LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is not set` | Add the key to `.env`, or leave `LLM_PROVIDER` empty so PaperTrail uses whichever key it finds. |
+| `... rejected the API key` | The key in `.env` is mistyped, expired or revoked. `papertrail check` tests it. If this happens mid-session, PaperTrail finishes in search-only mode and says so. |
+| `model '...' was not found` | Your key cannot use the default model. Set `OPENAI_MODEL` or `ANTHROPIC_MODEL` in `.env` to one it can. |
+| `... API error (HTTP 400)` | The LLM provider refused the request. Its explanation is in the terminal where PaperTrail is running, on a line that starts with `WARNING`. The usual cause is a model that your account cannot use with its current settings. |
+| `Port 8765 is already in use` | PaperTrail is probably still running in another terminal. Use that one, or start a second on another port: `papertrail serve --port 8766`. |
+| "No papers were found, because the academic sources could not be reached" | Check your internet connection. Behind a company proxy, set the usual `HTTPS_PROXY` variable. |
+| Few or no papers | Widen the year range, lower the minimum relevance, or reword the topic. Without an LLM key, relevance is a keyword match, so the wording of the topic matters much more. |
+| "rate limit" beside a source in the search record | PaperTrail carried on without that source. Try again later; for OpenAlex, a free `OPENALEX_API_KEY` raises the limit. |
+| A session takes several minutes | That is normal for 50 papers. The progress list shows which stage it is on. |
+| The first run after an update behaves oddly | Run `pip install -e .` again in the project folder, then restart `papertrail serve`. |
+
+`papertrail check` is the quickest way to see what is and is not working. Add `-v` before any command (`papertrail -v research ...`) for more detail.
+
 ## Security
 
 - API keys come from environment variables only and are excluded from logs, reports, exports and browser responses.
@@ -335,8 +373,19 @@ What has been validated against live services is listed in [`docs/validation.md`
 - Titles, abstracts and metadata from external sources are treated as untrusted data. They are wrapped in randomly named delimiters before reaching the LLM, the LLM is told not to follow instructions inside them, and papers containing instruction-like text are flagged. Whatever the LLM returns, scores are clamped in code and citations are checked against the retrieved list.
 - The web page renders external text as plain text and sets a strict Content Security Policy.
 - The web server binds to `127.0.0.1` and has no authentication. It is meant for one person on one machine.
+- Because there is no login, the server only answers requests addressed to this computer by name (`127.0.0.1` or `localhost`) and refuses requests sent by pages from any other website. That stops a site you happen to have open from starting sessions on your API key or reading your saved ones.
 
 See [`SECURITY.md`](SECURITY.md) for the threat model and how to report a vulnerability.
+
+## Academic integrity and responsible use
+
+- **Read before you cite.** PaperTrail reads abstracts, not papers. Open the paper and check that it says what you need it to say before you cite it.
+- **Use the overview as a map.** It is an LLM's reading of a few dozen abstracts. It can tell you what to read first; it cannot stand in for your own review.
+- **Do not present its text as your own.** Summaries and the overview are machine-written. Check the rules of your institution and of the journal you are writing for on the use and disclosure of AI tools.
+- **Report how you searched.** The search record lists the queries, sources, dates, filters and limits of each session so that you can describe the search honestly.
+- **It is not a systematic review.** A session covers at most 50 papers from a handful of queries and will not satisfy PRISMA or a similar protocol.
+- **Relevance is not correctness, and impact is not quality.** A paper can match your question, be widely cited and still be wrong. Retracted papers are flagged when a source reports the retraction, not otherwise.
+- **Be considerate of the sources.** The academic databases PaperTrail uses are free public services. It queries them slowly on purpose; please keep it that way.
 
 ## Limitations
 
@@ -350,6 +399,8 @@ See [`SECURITY.md`](SECURITY.md) for the threat model and how to report a vulner
 - **Older background works** are found through OpenAlex only, by citation count.
 - **Semantic Scholar** has not been tested against the live service yet.
 - **One session at a time** in the web interface.
+- **English first.** The page and the reports are in English. Topics in other languages work, and titles in any script are matched and verified, but the keyword estimate used without an LLM knows only English stopwords.
+- **Tested on macOS and Linux.** Windows should work (nothing in the code is specific to an operating system) but has not been tried.
 
 Always check the original publication before citing it.
 
@@ -362,6 +413,8 @@ Always check the original publication before citing it.
 - RIS and CSL-JSON exports; Zotero integration.
 - Follow-up questions about a saved session.
 - Optional general web search, clearly separated from academic sources.
+- An estimate of LLM use before a session starts, and the option to score with a cheaper model than the one that writes.
+- Testing on Windows.
 
 ## Contributing
 

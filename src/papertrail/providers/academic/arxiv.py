@@ -24,6 +24,7 @@ from papertrail.providers.academic.base import (
     AcademicProvider,
     SearchFilters,
     paper_key,
+    parse_records,
     plain_query,
 )
 
@@ -39,7 +40,7 @@ def build_search_query(query: str, filters: SearchFilters) -> str:
     Short queries require every term; longer ones match any term and rely on
     arXiv's relevance ordering, so a long query does not return nothing.
     """
-    terms = list(dict.fromkeys(tokenize(plain_query(query))))[:8]
+    terms = list(dict.fromkeys(tokenize(plain_query(query), split_unspaced=False)))[:8]
     if not terms:
         terms = plain_query(query).lower().split()[:8]
     joiner = " AND " if len(terms) <= 4 else " OR "
@@ -61,12 +62,7 @@ def parse_feed(xml_text: str) -> list[Paper]:
         raise ValueError("arXiv response is not valid XML") from exc
     if root.tag != f"{ATOM}feed":
         raise ValueError("arXiv response is not an Atom feed")
-    papers = []
-    for entry in root.findall(f"{ATOM}entry"):
-        paper = parse_entry(entry)
-        if paper is not None:
-            papers.append(paper)
-    return papers
+    return parse_records(root.findall(f"{ATOM}entry"), parse_entry, "arxiv")
 
 
 def parse_entry(entry: ET.Element) -> Paper | None:

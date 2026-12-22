@@ -2,8 +2,8 @@
 
 The research workflow only ever asks for one thing: "given these instructions and
 this input, return an object matching this Pydantic schema". Each provider
-implements ``_complete``; caching, concurrency limits, validation retry and call
-counting live here so they behave the same for every provider.
+implements ``_complete``; caching, concurrency limits, validation retry and the
+counting of calls and tokens live here so they behave the same for every provider.
 """
 
 from __future__ import annotations
@@ -22,6 +22,19 @@ log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
+API_DETAIL_LIMIT = 300
+
+
+def api_detail(text: object) -> str:
+    """A provider's own explanation of an error, shortened to one log line.
+
+    It goes to the log only. Reports and the web page keep the generic message, because
+    the wording belongs to the provider and reports are shared.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return "the provider gave no further detail"
+    return " ".join(text.split())[:API_DETAIL_LIMIT]
+
 
 class LLMProvider(ABC):
     name: str = "llm"
@@ -29,6 +42,8 @@ class LLMProvider(ABC):
     def __init__(self, model: str, *, max_concurrency: int = 3, cache: Cache | None = None) -> None:
         self.model = model
         self.calls_made = 0
+        self.input_tokens = 0  # as reported by the provider; answers from the cache add nothing
+        self.output_tokens = 0
         self._cache = cache
         self._semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -67,6 +82,12 @@ class LLMProvider(ABC):
             return result
         assert last_error is not None
         raise last_error
+
+    def _record_usage(self, input_tokens: object, output_tokens: object) -> None:
+        """Add the token counts the provider reported for one response."""
+        for name, value in (("input_tokens", input_tokens), ("output_tokens", output_tokens)):
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                setattr(self, name, getattr(self, name) + value)
 
     @abstractmethod
     async def _complete(self, system: str, user: str, schema: type[T], max_output_tokens: int) -> T:

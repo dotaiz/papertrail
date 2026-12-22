@@ -37,7 +37,11 @@ def _same_person(a: str, b: str) -> bool:
     """Loose name match: registries order and abbreviate names differently."""
     tokens_a = {t for t in normalize_title(a).split() if len(t) > 1}
     tokens_b = {t for t in normalize_title(b).split() if len(t) > 1}
-    return bool(tokens_a & tokens_b) or not tokens_a or not tokens_b
+    if tokens_a & tokens_b or not tokens_a or not tokens_b:
+        return True
+    # One source may give a name in its own script and another romanise it
+    # (张伟 / Wei Zhang). Spelling cannot settle that, so it is not called a mismatch.
+    return all(t.isascii() for t in tokens_a) != all(t.isascii() for t in tokens_b)
 
 
 def compare_with_registry(paper: Paper, registry: Paper, agency: str = "Crossref") -> Verification:

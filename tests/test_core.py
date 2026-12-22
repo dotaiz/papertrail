@@ -13,7 +13,9 @@ from papertrail.core.text import (
     new_boundary,
     normalize_doi,
     normalize_title,
+    title_key,
     title_similarity,
+    tokenize,
     wrap_untrusted,
 )
 from papertrail.core.trust import assert_trusted
@@ -48,6 +50,65 @@ def test_title_normalisation_and_similarity():
     assert normalize_title("Fédérated Learning: A Survey!") == "federated learning a survey"
     assert title_similarity("Federated learning: a survey", "A Survey of Federated Learning") > 0.7
     assert title_similarity("Federated learning", "Protein folding dynamics") == 0.0
+
+
+def test_formulas_survive_markup_removal_and_compare_equal_however_they_are_spaced():
+    """Crossref marks up subscripts; a formula must not fall apart into "Li 15 P 4"."""
+    marked_up = "Electrolyte Li<sub>15</sub>P<sub>4</sub>S<sub>16</sub>Cl<sub>3</sub>"
+    assert clean_text(marked_up) == "Electrolyte Li15P4S16Cl3"
+    assert clean_text("CO<jats:sub>2</jats:sub> uptake in poly(<i>N</i>-vinyl) gels") == (
+        "CO2 uptake in poly(N-vinyl) gels"
+    )
+    maths = (
+        'Superconductivity in <mml:math xmlns:mml="http://www.w3.org/1998/Math/MathML"><mml:msub>'
+        "<mml:mi>La</mml:mi><mml:mn>3</mml:mn></mml:msub><mml:msub><mml:mi>Ni</mml:mi>"
+        "<mml:mn>2</mml:mn></mml:msub></mml:math> films"
+    )
+    assert clean_text(maths) == "Superconductivity in La3Ni2 films"
+    # Block markup still separates words, and nothing tag-like can be assembled from pieces.
+    assert clean_text(
+        "<jats:title>Abstract</jats:title><jats:p>One.</jats:p><jats:p>Two.</jats:p>"
+    ) == ("Abstract One. Two.")
+    assert clean_text("<<i></i>script>alert(1)<<b></b>/script>") == "alert(1)"
+
+    # The same title from two sources: compact in one, spaced out in the other.
+    compact, spaced = "Model Electrolyte Li15P4S16Cl3", "Model Electrolyte Li 15 P 4 S 16 Cl 3"
+    assert title_similarity(compact, spaced) == 1.0
+    assert title_key(compact) == title_key(spaced) == "model electrolyte li 15 p 4 s 16 cl 3"
+    assert title_similarity("GPT4 for code review", "GPT-4 for Code Review") == 1.0
+    assert title_similarity("Trial results, part 2", "Trial results, part 12") < 1.0
+
+
+def test_titles_in_any_script_are_normalised_and_compared():
+    # Accents go, letters of every script stay; full-width forms fold to plain ones.
+    assert normalize_title("Naïve Straße — Søren's β-test²") == "naive strasse søren s β test2"
+    assert normalize_title("Машинное обучение: обзор") == "машинное обучение обзор"
+    assert normalize_title("تعلّم الآلة") == "تعلم الالة"  # vowel marks and hamza forms removed
+    assert normalize_title("हिंदी में मशीन") == "हिंदी में मशीन"  # vowel signs are part of the word
+    assert normalize_title("ＦＵＬＬ　ｗｉｄｔｈ １２") == "full width 12"
+
+    chinese = "基于深度学习的医学图像合成：方法、应用与未来方向"
+    assert normalize_title(chinese) == "基于深度学习的医学图像合成 方法 应用与未来方向"
+    assert title_similarity(chinese, "基于深度学习的医学图像合成:方法,应用与未来方向") == 1.0
+    assert 0.5 < title_similarity(chinese, "基于深度学习的医学图像合成") < 1.0  # subtitle dropped
+    assert title_similarity(chinese, "联邦学习在地质钻进过程中的应用") < 0.2
+    assert title_similarity("Машинное обучение", "машинное ОБУЧЕНИЕ!") == 1.0
+
+    # Scripts without spaces are matched on overlapping character pairs.
+    assert tokenize("机器学习 医学影像") == ["机器", "器学", "学习", "医学", "学影", "影像"]
+    assert tokenize("机器学习 医学影像", split_unspaced=False) == ["机器学习", "医学影像"]
+    assert tokenize("基于CNN的图像分割 U-Net") == [
+        "基于",
+        "cnn",
+        "的图",
+        "图像",
+        "像分",
+        "分割",
+        "net",
+    ]
+    assert tokenize("The state-of-the-art in Federated Learning") == [
+        "state", "art", "federated", "learning"
+    ]  # fmt: skip
 
 
 def test_injection_markers_are_detected():

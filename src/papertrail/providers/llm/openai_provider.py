@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TypeVar
 
 import openai
@@ -9,7 +10,9 @@ from pydantic import BaseModel, ValidationError
 
 from papertrail.core.cache import Cache
 from papertrail.core.errors import LLMError
-from papertrail.providers.llm.base import LLMProvider
+from papertrail.providers.llm.base import LLMProvider, api_detail
+
+log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -46,7 +49,11 @@ class OpenAIProvider(LLMProvider):
         except openai.PermissionDeniedError as exc:
             raise LLMError("auth", "The OpenAI key is not allowed to use this model.") from exc
         except openai.NotFoundError as exc:
-            raise LLMError("api", f"OpenAI model {self.model!r} was not found.") from exc
+            raise LLMError(
+                "api",
+                f"OpenAI model {self.model!r} was not found. Set OPENAI_MODEL to a model "
+                "your key can use.",
+            ) from exc
         except openai.RateLimitError as exc:
             raise LLMError("rate_limited", "OpenAI rate limit or quota reached.") from exc
         except openai.APITimeoutError as exc:
@@ -58,9 +65,21 @@ class OpenAIProvider(LLMProvider):
         except openai.ContentFilterFinishReasonError as exc:
             raise LLMError("refusal", "OpenAI's content filter blocked this response.") from exc
         except openai.APIStatusError as exc:
+            body = getattr(exc, "body", None)
+            log.warning(
+                "OpenAI API error (HTTP %s) with model %s: %s",
+                exc.status_code,
+                self.model,
+                api_detail(body.get("message") if isinstance(body, dict) else None),
+            )
             raise LLMError("api", f"OpenAI API error (HTTP {exc.status_code}).") from exc
         except ValidationError as exc:
             raise LLMError("invalid_output", "OpenAI output did not match the schema.") from exc
+
+        usage = getattr(response, "usage", None)
+        self._record_usage(
+            getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+        )
 
         if response.status == "incomplete":
             reason = getattr(response.incomplete_details, "reason", None) or "unknown reason"

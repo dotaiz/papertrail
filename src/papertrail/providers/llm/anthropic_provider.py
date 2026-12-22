@@ -17,13 +17,14 @@ from pydantic import BaseModel, ValidationError
 
 from papertrail.core.cache import Cache
 from papertrail.core.errors import LLMError
-from papertrail.providers.llm.base import LLMProvider
+from papertrail.providers.llm.base import LLMProvider, api_detail
 
 log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+INPUT_TOKEN_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
 class AnthropicProvider(LLMProvider):
@@ -57,7 +58,11 @@ class AnthropicProvider(LLMProvider):
         except anthropic.PermissionDeniedError as exc:
             raise LLMError("auth", "The Anthropic key is not allowed to use this model.") from exc
         except anthropic.NotFoundError as exc:
-            raise LLMError("api", f"Anthropic model {self.model!r} was not found.") from exc
+            raise LLMError(
+                "api",
+                f"Anthropic model {self.model!r} was not found. Set ANTHROPIC_MODEL to a "
+                "model your key can use.",
+            ) from exc
         except anthropic.RateLimitError as exc:
             raise LLMError("rate_limited", "Anthropic rate limit reached.") from exc
         except anthropic.APITimeoutError as exc:
@@ -65,9 +70,26 @@ class AnthropicProvider(LLMProvider):
         except anthropic.APIConnectionError as exc:
             raise LLMError("network", "Could not reach the Anthropic API.") from exc
         except anthropic.APIStatusError as exc:
+            log.warning(
+                "Anthropic API error (HTTP %s) with model %s: %s",
+                exc.status_code,
+                self.model,
+                api_detail(getattr(exc, "api_message", None)),
+            )
             raise LLMError("api", f"Anthropic API error (HTTP {exc.status_code}).") from exc
         except ValidationError as exc:
             raise LLMError("invalid_output", "Anthropic output did not match the schema.") from exc
+
+        usage = getattr(message, "usage", None)
+        self._record_usage(
+            # Anthropic reports cached prompt tokens separately from other input tokens.
+            sum(
+                value
+                for field in INPUT_TOKEN_FIELDS
+                if isinstance(value := getattr(usage, field, None), int)
+            ),
+            getattr(usage, "output_tokens", None),
+        )
 
         # Check why the model stopped before reading any content.
         if message.stop_reason == "refusal":
@@ -76,6 +98,10 @@ class AnthropicProvider(LLMProvider):
             raise LLMError("refusal", f"The Anthropic model declined this request{detail}.")
         if message.stop_reason == "max_tokens":
             raise LLMError("truncated", "Anthropic output was cut off at the token limit.")
+        if message.stop_reason == "schema_enforcement_failed":
+            # Newer models can end a response that does not fit the schema. That is
+            # malformed output like any other, which the caller retries once.
+            raise LLMError("invalid_output", "Anthropic output did not match the schema.")
         parsed = message.parsed_output
         if parsed is None:
             raise LLMError("invalid_output", "Anthropic returned no structured output.")

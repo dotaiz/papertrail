@@ -23,6 +23,7 @@ from papertrail.models.research import (
 )
 from papertrail.skills.export import EXPORT_FORMATS, FILE_EXTENSIONS, export_report
 from papertrail.skills.impact import IMPACT_LABELS
+from papertrail.skills.report import llm_usage
 
 FORMAT_ALIASES = {"md": "markdown", "bib": "bibtex"}
 
@@ -126,6 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="start the local web interface")
     serve.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
     serve.add_argument("--port", type=int, default=8765, help="port (default 8765)")
+    serve.add_argument("--open", action="store_true", help="also open the page in your browser")
 
     sub.add_parser("sessions", help="list saved research sessions")
 
@@ -208,6 +210,13 @@ def write_exports(report: ResearchReport, formats: list[str], output_dir: Path) 
 
 def print_summary(report: ResearchReport) -> None:
     print()
+    if report.search_failed:
+        print("No papers were found, because the academic sources could not be reached:")
+        for run in report.search_log.providers:
+            for error in run.errors[:1]:
+                print(f"  {run.provider}: {error}")
+        print("Check your internet connection (and any proxy settings), then try again.")
+        return
     if not report.papers:
         print("No papers met the filters and relevance threshold.")
     for year, papers in report.papers_by_year():
@@ -222,7 +231,8 @@ def print_summary(report: ResearchReport) -> None:
     if best:
         print("\nWhere to start (strong match and well regarded):")
         for paper in best:
-            print(f"  [{paper.ref:>2}] {paper.title[:100]}")
+            older = " (older work, outside your year range)" if paper.outside_window else ""
+            print(f"  [{paper.ref:>2}] {paper.title[:100]}{older}")
     limitations = report.search_log.limitations
     if limitations:
         print("\nLimitations of this search:")
@@ -256,11 +266,16 @@ async def run_research(args: argparse.Namespace, settings: Settings) -> int:
     finally:
         await agent.aclose()
     print_summary(report)
+    if report.search_failed:
+        return 1
     paths = write_exports(report, args.format, Path(args.output_dir))
     print("\nSaved:")
     for path in paths:
         print(f"  {path}")
     print(f"Session id: {report.id}")
+    if report.search_log.llm_calls:
+        log = report.search_log
+        print(f"LLM use:    {llm_usage(log)}, {log.llm_provider} / {log.llm_model}")
     return 0
 
 
@@ -372,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "serve":
             from papertrail.ui.app import serve
 
-            serve(settings, args.host, args.port)
+            serve(settings, args.host, args.port, open_browser=args.open)
             return 0
         if args.command == "mcp":
             from papertrail.tools.mcp_server import run_stdio

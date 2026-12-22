@@ -7,17 +7,46 @@ API host to ``papertrail.core.trust`` and register the class in ``__init__``.
 
 from __future__ import annotations
 
+import logging
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, TypeVar
 
 from papertrail.core.config import Settings
 from papertrail.core.http import HttpClient
 from papertrail.core.text import normalize_doi, normalize_title
 from papertrail.models.paper import Paper
 
+log = logging.getLogger(__name__)
+
+RecordT = TypeVar("RecordT")
+
 _QUERY_SAFE_RE = re.compile(r"[^\w\s\-]", re.UNICODE)
+
+
+def parse_records(
+    records: Iterable[RecordT], parse: Callable[[RecordT], Paper | None], provider: str
+) -> list[Paper]:
+    """Parse raw records one at a time.
+
+    A record whose shape the parser did not expect is skipped and counted in the log,
+    so that one odd record does not cost the search every other record in the response.
+    """
+    papers: list[Paper] = []
+    skipped = 0
+    for record in records:
+        try:
+            paper = parse(record)
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            skipped += 1
+            continue
+        if paper is not None:
+            papers.append(paper)
+    if skipped:
+        log.warning("%s: skipped %d record(s) with an unexpected shape", provider, skipped)
+    return papers
 
 
 @dataclass(frozen=True)

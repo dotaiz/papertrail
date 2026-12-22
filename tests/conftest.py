@@ -32,6 +32,7 @@ LONG_ABSTRACT = (
 
 
 FROZEN_YEAR = 2026
+LOCAL = "http://127.0.0.1:8765"  # how a browser on the same machine addresses the web page
 
 
 @pytest.fixture(autouse=True)
@@ -42,12 +43,8 @@ def frozen_year(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
     """
     if request.node.get_closest_marker("live"):
         return
-    for target in (
-        "papertrail.models.research.current_year",
-        "papertrail.cli.current_year",
-        "papertrail.ui.app.current_year",
-    ):
-        monkeypatch.setattr(target, lambda: FROZEN_YEAR)
+    # One target: every module calls current_year(), which reads the clock through this.
+    monkeypatch.setattr("papertrail.models.research._clock_year", lambda: FROZEN_YEAR)
 
 
 @pytest.fixture
@@ -202,6 +199,7 @@ class FakeLLM(LLMProvider):
         self, system: str, user: str, schema: type[BaseModel], max_output_tokens: int
     ):
         self.prompts.append((schema.__name__, system, user))
+        self._record_usage(1000, 200)  # a fixed amount per call, so totals are predictable
         if schema.__name__ in self.fail:
             raise self.fail[schema.__name__]
         return schema.model_validate(self.responders[schema.__name__](system, user))

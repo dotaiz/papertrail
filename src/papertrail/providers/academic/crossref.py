@@ -22,10 +22,12 @@ from papertrail.providers.academic.base import (
     AcademicProvider,
     SearchFilters,
     paper_key,
+    parse_records,
     plain_query,
 )
 
 API_URL = "https://api.crossref.org/works"
+LOOKUP_ATTEMPTS = 5
 SELECT = (
     "DOI,title,author,issued,container-title,type,is-referenced-by-count,abstract,URL,"
     "update-to,updated-by,publisher"
@@ -198,7 +200,7 @@ class CrossrefProvider(AcademicProvider):
         if filter_parts:
             params["filter"] = ",".join(filter_parts)
         items = await self._items(params, use_cache)
-        papers = [p for p in (parse_item(i) for i in items) if p is not None]
+        papers = parse_records(items, parse_item, self.name)
         return papers, (str(offset + size) if len(items) == size else None)
 
     async def lookup_dois(self, dois: list[str], *, use_cache: bool = True) -> dict[str, Paper]:
@@ -213,16 +215,17 @@ class CrossrefProvider(AcademicProvider):
                 "select": SELECT,
             }
         )
-        items = await self._items(params, use_cache)
-        found: dict[str, Paper] = {}
-        for item in items:
-            paper = parse_item(item)
-            if paper is not None and paper.doi:
-                found[paper.doi] = paper
-        return found
+        # Verification is worth waiting for: a refused lookup would leave up to 20 papers
+        # unconfirmed, so this request gets more attempts than a search does.
+        items = await self._items(params, use_cache, max_attempts=LOOKUP_ATTEMPTS)
+        return {p.doi: p for p in parse_records(items, parse_item, self.name) if p.doi}
 
-    async def _items(self, params: dict[str, str | int], use_cache: bool) -> list[dict[str, Any]]:
-        _, data = await self.http.get_json(self.name, API_URL, params, use_cache=use_cache)
+    async def _items(
+        self, params: dict[str, str | int], use_cache: bool, max_attempts: int | None = None
+    ) -> list[dict[str, Any]]:
+        _, data = await self.http.get_json(
+            self.name, API_URL, params, use_cache=use_cache, max_attempts=max_attempts
+        )
         message = data.get("message") if isinstance(data, dict) else None
         items = message.get("items") if isinstance(message, dict) else None
         if not isinstance(items, list):

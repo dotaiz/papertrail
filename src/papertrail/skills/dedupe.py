@@ -11,7 +11,7 @@ all), to avoid collapsing generic titles such as "Editorial".
 
 from __future__ import annotations
 
-from papertrail.core.text import normalize_title
+from papertrail.core.text import normalize_title, title_key
 from papertrail.models.paper import (
     EvidenceLevel,
     Paper,
@@ -49,10 +49,11 @@ def identity_keys(paper: Paper) -> list[str]:
         if value:
             value = _strip_version(value.lower()) if name == "arxiv" else value.lower()
             keys.append(f"{name}:{value}")
-    title = normalize_title(paper.title)
-    if len(title) >= LONG_TITLE_CHARS:
+    length = len(normalize_title(paper.title))
+    title = title_key(paper.title)  # the same however a source spaces "Li15P4" or "GPT4"
+    if length >= LONG_TITLE_CHARS:
         keys.append(f"title:{title}")  # long titles are distinctive on their own
-    elif len(title) >= MIN_TITLE_CHARS and paper.first_author_surname:
+    elif length >= MIN_TITLE_CHARS and paper.first_author_surname:
         keys.append(f"title:{title}|{paper.first_author_surname}")
     return keys
 

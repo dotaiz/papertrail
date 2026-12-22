@@ -23,6 +23,7 @@ from papertrail.providers.academic.base import (
     AcademicProvider,
     SearchFilters,
     paper_key,
+    parse_records,
     plain_query,
 )
 
@@ -170,7 +171,7 @@ class EuropePMCProvider(AcademicProvider):
         results = result_list.get("result") if isinstance(result_list, dict) else None
         if not isinstance(results, list):
             raise ProviderError(self.name, "malformed", "response has no result list")
-        papers = [p for p in (parse_result(r) for r in results if isinstance(r, dict)) if p]
+        papers = parse_records((r for r in results if isinstance(r, dict)), parse_result, self.name)
         next_cursor = data.get("nextCursorMark")
         has_more = len(results) == size and next_cursor and next_cursor != (cursor or "*")
         return papers, (str(next_cursor) if has_more else None)

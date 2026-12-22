@@ -74,4 +74,18 @@ Impact has one further, indirect effect. Only some candidates can be given an LL
 
 ## 17. Correction and retraction notices are dropped by title
 
-Notices such as "Correction: ..." or "Erratum to ..." share most of their title with the paper they refer to, so they score as highly relevant. Providers do not label them consistently, so PaperTrail removes records whose title begins with a notice word followed by a colon or "to". Titles such as "Correction of motion artefacts in MRI" are unaffected.
+Notices such as "Correction: ..." or "Erratum to ..." share most of their title with the paper they refer to, so they score as highly relevant. Providers do not label them consistently, so PaperTrail removes records whose title has the shape of a notice: a notice word followed directly by a colon ("Correction:", "Correction to:", "Retraction Note:", "Expression of Concern:"), "Erratum" or "Corrigendum" followed by "to" or "for", or "Correction to" or "Correction for" followed by a quoted title, "et al." or a journal citation.
+
+The rules are narrow because a great deal of research is about corrections. "Correction for multiple comparisons in ...", "Correction to the Bethe-Bloch formula ..." and "Correction of motion artefacts in MRI" are all kept. Dropping a real paper is worse than keeping a notice, and when the rules do remove something the search record names up to three of the titles, so that a wrong call can be seen.
+
+## 18. The local server checks who is asking
+
+The web page has no login, which is right for a single-user tool on one machine but leaves one gap: any website open in the same browser can send requests to `127.0.0.1`. Two checks close it without adding accounts or tokens. The `Host` header must name this computer, which defeats DNS rebinding, and a request carrying an `Origin` other than the page's own (or marked cross-site by the browser) is refused. Command-line tools send neither header and keep working. A token in the page was considered and rejected as more machinery than the threat needs.
+
+## 19. Token use is recorded, prices are not
+
+Each session records the input and output tokens its LLM provider reported, and shows them in the search record. PaperTrail does not turn them into money: prices differ by model, change over time and are not available from either API. The README gives measured token counts for a typical session and dated prices for the default models so that a reader can do the multiplication.
+
+## 20. Text is compared in every script
+
+Title matching, duplicate detection and the keyword estimate first assumed Latin letters. A live search for a Chinese topic showed the cost: every paper with a Chinese title was marked as conflicting with its own registry record, because both titles reduced to nothing. Normalisation now keeps letters and digits of any script, and scripts written without spaces are matched on overlapping character pairs. Author names are the one place that stays lenient: a name given in its own script by one source and romanised by another cannot be compared by spelling, so that is not reported as a difference.

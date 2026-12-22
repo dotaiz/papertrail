@@ -268,19 +268,24 @@ function renderTopList() {
   list.replaceChildren();
   const papers = sortedPapers($("sort").value);
   if (!papers.length) {
-    list.append(el("p", { class: "card", text: "No papers met the filters and relevance threshold. Try a wider year range or a lower minimum relevance." }));
+    const runs = state.report.search_log.providers;
+    const unreachable = !runs.some((r) => r.records_retrieved > 0) && runs.some((r) => r.errors.length);
+    list.append(el("p", { class: "card", text: unreachable
+      ? "No papers were found, because the academic sources could not be reached. Check your internet connection and try again. The Search record tab shows what each source reported."
+      : "No papers met the filters and relevance threshold. Try a wider year range or a lower minimum relevance." }));
     return;
   }
   for (const paper of papers) list.append(paperCard(paper, "top"));
 }
 
-// Same rule as ResearchReport.best_bets() on the server: a strong match (75+) with
-// high or exceptional impact, not retracted, and no conflict with the registry.
+// Same rule as ResearchReport.best_bets() on the server: a strong match (75+, assessed by
+// the LLM) with high or exceptional impact, not retracted, no conflict with the registry.
 function renderBestBets() {
   const box = $("best-bets");
   const score = (p) => (p.relevance ? p.relevance.total : 0);
   const picks = state.report.papers
-    .filter((p) => score(p) >= 75 && IMPACT_RANK[impactLevel(p)] >= 3 && !p.is_retracted && p.verification.status !== "conflict")
+    .filter((p) => score(p) >= 75 && p.relevance.method !== "lexical-heuristic" && IMPACT_RANK[impactLevel(p)] >= 3
+      && !p.is_retracted && p.verification.status !== "conflict")
     .sort((a, b) => IMPACT_RANK[impactLevel(b)] - IMPACT_RANK[impactLevel(a)] || score(b) - score(a))
     .slice(0, 5);
   box.replaceChildren();
@@ -290,7 +295,7 @@ function renderBestBets() {
     el("h3", { text: "Where to start" }),
     el("p", { class: "hint", text: "Strong matches for your question that are also well regarded (relevance 75 or more, high or exceptional impact)." }),
     el("ul", { class: "point-list" }, picks.map((p) => el("li", {}, [
-      `${p.title} (${p.year ?? "year unknown"}). ${p.impact.basis}`, citeButtons([p.ref]),
+      `${p.title} (${p.year ?? "year unknown"}${p.outside_window ? ", older work outside your year range" : ""}). ${p.impact.basis}`, citeButtons([p.ref]),
     ]))),
   );
 }
@@ -310,6 +315,13 @@ function renderByYear() {
     panel.append(el("h3", { text: `${year} (${papers.length})` }));
     for (const paper of papers) panel.append(paperCard(paper, "year"));
   }
+}
+
+function llmUsage(log) {
+  const calls = `${log.llm_calls} LLM call${log.llm_calls === 1 ? "" : "s"}`;
+  const input = log.llm_input_tokens || 0, output = log.llm_output_tokens || 0;
+  if (!input && !output) return calls;
+  return `${calls} (${input.toLocaleString("en-US")} input and ${output.toLocaleString("en-US")} output tokens, as reported by the provider)`;
 }
 
 function chip(text, extra = "") {
@@ -536,7 +548,7 @@ function renderRecord() {
   })));
   card.append(el("h3", { text: "Pipeline" }), el("p", {
     text: `${log.candidates_retrieved} records retrieved, ${log.candidates_after_dedup} unique works after de-duplication, ` +
-      `${log.candidates_scored} scored for relevance, ${report.papers.length} selected. ${log.llm_calls} LLM calls. ` +
+      `${log.candidates_scored} scored for relevance, ${report.papers.length} selected. ${llmUsage(log)}. ` +
       `Searched ${log.searched_at}.`,
   }));
   card.append(el("h3", { text: "Limitations of this search" }), el("ul", {}, log.limitations.map((l) => el("li", { text: l }))));

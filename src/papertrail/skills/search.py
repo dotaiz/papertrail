@@ -93,12 +93,32 @@ async def search_literature(
 
 
 # Titles of notices about another paper ("Correction to: ...", "Erratum: ...").
-# A colon or "to" is required, so "Correction of motion artefacts in MRI" is kept.
-NOTICE_TITLE = re.compile(
-    r"^\W*(author correction|publisher correction|correction|corrigendum|erratum|"
-    r"retraction note|retraction notice|expression of concern|addendum)\s*(:|to\b|for\b)",
-    re.IGNORECASE,
+# The rules are narrow on purpose. Plenty of research is about corrections ("Correction
+# for multiple comparisons in ...", "Correction to the Bethe-Bloch formula ...",
+# "Corrections: policy and practice"), and dropping a real paper is worse than keeping
+# a notice.
+_NOTICE_WORD = (
+    r"(?:(?:author|publisher|editorial)\s+)?(?:correction|corrigend(?:um|a)|errat(?:um|a)"
+    r"|addend(?:um|a)|retraction(?:\s+not(?:e|ice))?|expression\s+of\s+concern)"
 )
+_NOTICE_TITLES = [
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        # "Correction: X", "Correction to: X", "Retraction Note: X", "Expression of Concern: X"
+        rf"^\W*{_NOTICE_WORD}(?:\s+to)?\s*:",
+        # These words never start a research title when "to" or "for" follows.
+        r"^\W*(?:corrigend(?:um|a)|errat(?:um|a)|retraction\s+not(?:e|ice))\s+(?:to|for)\b",
+        # "Correction to “Title”", "Correction for Smith et al., ...", "Correction to Lancet 2024; ..."
+        r"^\W*(?:(?:author|publisher)\s+)?correction\s+(?:to|for)\s+"
+        r"(?:[\"'“‘«]|.{1,80}?\bet\s+al\b|.{1,60}?\b(?:19|20)\d\d\s*;)",
+        r"^\W*department\s+of\s+error\W*$",
+    )
+]
+
+
+def is_notice(title: str) -> bool:
+    """True when a title marks a correction, retraction or similar notice about another paper."""
+    return any(pattern.search(title) for pattern in _NOTICE_TITLES)
 
 
 def apply_request_filters(papers: list[Paper], request: ResearchRequest) -> list[Paper]:
@@ -107,7 +127,7 @@ def apply_request_filters(papers: list[Paper], request: ResearchRequest) -> list
     wanted_types = set(request.publication_types)
     kept = []
     for paper in papers:
-        if NOTICE_TITLE.match(paper.title):
+        if is_notice(paper.title):
             continue  # a correction or retraction notice, not a research work
         if (
             paper.year is not None

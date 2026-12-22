@@ -140,6 +140,16 @@ def test_lexical_score_ignores_citations_and_prerank_prefers_relevant_papers():
     assert prerank([famous, relevant], REQUEST, ANALYSIS, 1) == [relevant]
 
 
+def test_keyword_estimate_works_for_topics_in_unspaced_scripts():
+    chinese = ResearchRequest(topic="联邦学习 医学影像", year_from=2024, year_to=2026)
+    analysis = heuristic_analysis(chinese)
+    assert analysis.key_concepts == ["联邦学习", "医学影像"]  # shown whole, not as character pairs
+    on_topic = make_paper("基于联邦学习的医学影像分割方法", doi="10.1/zh1", abstract=None)
+    off_topic = make_paper("高原草甸土壤化学研究", doi="10.1/zh2", abstract=None)
+    assert lexical_score(on_topic, chinese, analysis).total >= 60
+    assert lexical_score(off_topic, chinese, analysis).total == 0
+
+
 def test_prerank_keeps_places_for_well_cited_candidates():
     strong = [
         make_paper(f"Federated learning in medical imaging, study {i}", doi=f"10.1/s{i}")

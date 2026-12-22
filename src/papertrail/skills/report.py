@@ -10,7 +10,7 @@ never filled in.
 from __future__ import annotations
 
 from papertrail.models.paper import EvidenceLevel, Paper
-from papertrail.models.research import CitedPoint, ResearchReport
+from papertrail.models.research import CitedPoint, ResearchReport, SearchLog
 from papertrail.skills.export import format_authors, format_reference
 from papertrail.skills.gaps import GAP_CAVEAT
 from papertrail.skills.impact import IMPACT_LABELS
@@ -32,6 +32,11 @@ def _md(text: str) -> str:
     return text.replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
 
 
+def _older(paper: Paper) -> str:
+    """Marks a background work in a list that otherwise holds papers from the year range."""
+    return ", older work outside the requested year range" if paper.outside_window else ""
+
+
 def _cite(refs: list[int]) -> str:
     return f" [{', '.join(str(r) for r in refs)}]" if refs else ""
 
@@ -42,6 +47,17 @@ def _points(points: list[CitedPoint], show_basis: bool = True) -> list[str]:
         basis = f" _({_BASIS_LABEL[point.basis]})_" if show_basis else ""
         lines.append(f"- {_md(point.text)}{_cite(point.paper_refs)}{basis}")
     return lines
+
+
+def llm_usage(log: SearchLog) -> str:
+    """How much LLM work the session took, for the search record and the command line."""
+    calls = f"{log.llm_calls} LLM call{'' if log.llm_calls == 1 else 's'}"
+    if not (log.llm_input_tokens or log.llm_output_tokens):
+        return calls
+    return (
+        f"{calls} ({log.llm_input_tokens:,} input and {log.llm_output_tokens:,} output tokens, "
+        "as reported by the provider)"
+    )
 
 
 def impact_fields(paper: Paper) -> list[str]:
@@ -180,7 +196,7 @@ def render_markdown(report: ResearchReport) -> str:
                 "",
             ]
             lines += [
-                f"- [{p.ref}] {_md(p.title)} ({p.year or 'n/a'}): "
+                f"- [{p.ref}] {_md(p.title)} ({p.year or 'n/a'}{_older(p)}): "
                 f"{_md(p.impact.basis if p.impact else '')}"
                 for p in best
             ]
@@ -271,7 +287,7 @@ def render_markdown(report: ResearchReport) -> str:
     lines.append(
         f"- **Pipeline:** {log.candidates_retrieved} records retrieved, "
         f"{log.candidates_after_dedup} after de-duplication, {log.candidates_scored} scored, "
-        f"{len(report.papers)} selected; {log.llm_calls} LLM calls"
+        f"{len(report.papers)} selected; {llm_usage(log)}"
     )
     filters = ", ".join(
         f"{k.replace('_', ' ')}: {', '.join(map(str, v)) if isinstance(v, list) else v}"

@@ -38,10 +38,15 @@ from papertrail.providers.academic.openalex import OpenAlexProvider
 from papertrail.providers.llm import LLMProvider, build_llm
 from papertrail.skills.dedupe import deduplicate
 from papertrail.skills.gaps import analyze_gaps
-from papertrail.skills.impact import enrich_impact
+from papertrail.skills.impact import assess_impact, enrich_impact
 from papertrail.skills.queries import build_queries
 from papertrail.skills.relevance import prerank, score_papers
-from papertrail.skills.search import apply_request_filters, filters_for, search_literature
+from papertrail.skills.search import (
+    apply_request_filters,
+    filters_for,
+    is_notice,
+    search_literature,
+)
 from papertrail.skills.summarize import summarize_papers
 from papertrail.skills.synthesis import statistics_only_synthesis, synthesize_literature
 from papertrail.skills.topic import heuristic_analysis, understand_topic
@@ -56,6 +61,7 @@ MAX_FOUNDATIONAL = 5
 FOUNDATIONAL_MIN_SCORE = 60
 FOUNDATIONAL_CANDIDATES = 8
 MAX_SCORED_CANDIDATES = 100
+NOTICES_SHOWN = 3  # titles of dropped correction and retraction notices named in the record
 # LLM failures that will not get better by trying the next batch.
 FATAL_LLM_KINDS = {"auth"}
 
@@ -107,6 +113,7 @@ class ResearchAgent:
             request = request.model_copy(update={"max_results": self.settings.max_search_results})
         llm = self.llm
         calls_before = llm.calls_made if llm else 0
+        tokens_before = (llm.input_tokens, llm.output_tokens) if llm else (0, 0)
         limitations: list[str] = []
         year_from, year_to = request.window
 
@@ -142,11 +149,33 @@ class ResearchAgent:
         foundational = await self._search_foundational(request, analysis, limitations)
         retrieved = len(found) + len(foundational)
         if not any(run.records_retrieved for run in runs):
-            limitations.append("No academic provider returned any records for this search.")
+            failed = [run.provider for run in runs if run.errors]
+            if failed:
+                limitations.insert(
+                    0,
+                    "No academic source returned any records: "
+                    f"{', '.join(failed)} could not be reached or reported an error. Check "
+                    "your internet connection (and any proxy settings), then try again.",
+                )
+            else:
+                limitations.append(
+                    "No academic source returned any records for this search. Try broader "
+                    "or different wording."
+                )
 
         # 4. De-duplicate and filter ---------------------------------------------------------
         unique = deduplicate(found + foundational)
         candidates = apply_request_filters(unique, request)
+        notices = [p.title for p in unique if is_notice(p.title)]
+        if notices:
+            shown = "; ".join(f"“{title[:90]}”" for title in notices[:NOTICES_SHOWN])
+            more = (
+                f" and {len(notices) - NOTICES_SHOWN} more" if len(notices) > NOTICES_SHOWN else ""
+            )
+            limitations.append(
+                f"{len(notices)} record(s) were left out because the title marks a correction, "
+                f"retraction or similar notice about another paper: {shown}{more}."
+            )
         progress(
             "dedupe",
             f"{retrieved} records retrieved, {len(unique)} unique works, "
@@ -180,7 +209,18 @@ class ResearchAgent:
             if isinstance(openalex, OpenAlexProvider) and openalex.unavailable_reason() is None
             else None
         )
-        limitations += await enrich_impact(pool, usable_openalex, use_cache=request.use_cache)
+        try:
+            impact_notes = await enrich_impact(pool, usable_openalex, use_cache=request.use_cache)
+        except Exception:  # noqa: BLE001 - impact is an extra and must not end a scored session
+            log.exception("unexpected error while looking up impact signals")
+            for paper in pool:
+                assess_impact(paper)
+            impact_notes = [
+                "Impact signals could not be fully retrieved because of an unexpected error; "
+                "the levels shown rest on the citation counts already known."
+            ]
+        limitations += impact_notes
+        openalex_answered = usable_openalex is not None and not impact_notes
 
         # 6. Select and rank ----------------------------------------------------------------
         selected, held_back = self._select(pool, request)
@@ -188,20 +228,32 @@ class ResearchAgent:
             paper.ref = ref
         progress("select", f"Selected {len(selected)} papers")
         if held_back:
+            met_threshold = sum(1 for p in pool if p.score >= request.min_relevance)
             no_data = sum(1 for p in held_back if p.impact_rank == 0)
+            why = (
+                "they are too recent or not indexed by OpenAlex"
+                if openalex_answered
+                else "OpenAlex could not be fully consulted in this session"
+            )
             limitations.append(
-                f"The impact or citation filter left out {len(held_back)} paper(s) that met the "
-                f"relevance threshold; {no_data} of them are too recent, or too little known "
-                "to OpenAlex, to have citation or venue data yet."
+                f"Of the {met_threshold} assessed paper(s) that met the relevance threshold, the "
+                f"impact or citation filter excluded {len(held_back)}."
+                + (
+                    f" {no_data} of those have no citation or venue data to judge by: {why}."
+                    if no_data
+                    else ""
+                )
             )
         if len(selected) < request.max_results:
+            from_window = sum(1 for p in selected if not p.outside_window)
             limitations.append(
-                f"{len(selected)} paper(s) met the relevance threshold of {request.min_relevance}"
+                f"{from_window} paper(s) from the requested years met the relevance threshold of "
+                f"{request.min_relevance}"
                 + (" and the quality filters" if held_back else "")
                 + f"; {request.max_results} were requested. Other papers were left out "
                 "rather than padded in."
             )
-        if selected and usable_openalex is not None:
+        if any(p.impact is not None and p.impact.source == "OpenAlex" for p in selected):
             limitations.append(
                 "Impact levels come from OpenAlex citation and venue data. They show how much "
                 "attention a paper and its venue have received, not whether it is correct, and "
@@ -237,7 +289,12 @@ class ResearchAgent:
             f"Results are limited to works published {year_from}-{year_to} that the searched "
             "providers index; this is not an exhaustive review."
         )
-        if request.include_foundational:
+        if request.include_foundational and self._foundational_provider(request) is None:
+            limitations.append(
+                "Older background works were not searched: that search uses OpenAlex, which "
+                "was not among the sources used."
+            )
+        elif request.include_foundational:
             limitations.append(
                 f"Up to {MAX_FOUNDATIONAL} older, highly cited works may be included as "
                 "background reading; that search is limited to OpenAlex and is not a complete "
@@ -268,7 +325,9 @@ class ResearchAgent:
                 candidates_scored=len(pool),
                 llm_provider=llm.name if llm else None,
                 llm_model=llm.model if llm else None,
-                llm_calls=(self.llm.calls_made - calls_before) if self.llm else 0,
+                llm_calls=(llm.calls_made - calls_before) if llm else 0,
+                llm_input_tokens=(llm.input_tokens - tokens_before[0]) if llm else 0,
+                llm_output_tokens=(llm.output_tokens - tokens_before[1]) if llm else 0,
                 limitations=limitations,
             ),
         )
@@ -287,10 +346,10 @@ class ResearchAgent:
             return await understand_topic(llm, request, descriptions), llm
         except LLMError as exc:
             if exc.kind in FATAL_LLM_KINDS:
-                limitations.append(f"The LLM could not be used ({exc.message}).")
+                limitations.append(f"The LLM could not be used: {exc.message}")
                 return heuristic_analysis(request), None
             limitations.append(
-                f"Topic analysis failed ({exc.kind}: {exc.message}); "
+                f"Topic analysis failed ({exc.kind}: {exc.message.rstrip('.')}); "
                 "the topic text was used as the search query."
             )
             return heuristic_analysis(request), llm
@@ -322,13 +381,20 @@ class ResearchAgent:
                 active[name] = provider
         return active, skipped
 
+    def _foundational_provider(self, request: ResearchRequest) -> OpenAlexProvider | None:
+        """OpenAlex, if this session may use it to look for older background works."""
+        provider = self.providers.get("openalex")
+        if not isinstance(provider, OpenAlexProvider) or provider.unavailable_reason():
+            return None
+        if request.sources and "openalex" not in request.sources:
+            return None
+        return provider
+
     async def _search_foundational(
         self, request: ResearchRequest, analysis: TopicAnalysis, limitations: list[str]
     ) -> list[Paper]:
-        provider = self.providers.get("openalex")
-        if not request.include_foundational or not isinstance(provider, OpenAlexProvider):
-            return []
-        if request.sources and "openalex" not in request.sources:
+        provider = self._foundational_provider(request)
+        if not request.include_foundational or provider is None:
             return []
         year_from, _ = request.window
         # The whole topic finds earlier work on the same problem; the leading concept

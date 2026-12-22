@@ -23,6 +23,7 @@ from papertrail.providers.academic.base import (
     AcademicProvider,
     SearchFilters,
     paper_key,
+    parse_records,
     plain_query,
 )
 
@@ -272,12 +273,15 @@ class OpenAlexProvider(AcademicProvider):
         found: dict[str, tuple[ImpactSignals, int | None]] = {}
         for work in await self._results(API_URL, params, use_cache):
             doi = normalize_doi(work.get("doi"))
-            if doi:
-                count = work.get("cited_by_count")
-                found[doi.lower()] = (
-                    impact_from_work(work),
-                    count if isinstance(count, int) else None,
-                )
+            if not doi:
+                continue
+            cited = work.get("cited_by_count")
+            count = cited if isinstance(cited, int) and not isinstance(cited, bool) else None
+            known = found.get(doi)
+            # OpenAlex occasionally holds two works under one DOI; the better-cited one
+            # is the record people actually cite.
+            if known is None or (count or 0) > (known[1] or 0):
+                found[doi] = (impact_from_work(work), count)
         return found
 
     async def lookup_venue_citedness(
@@ -318,10 +322,4 @@ class OpenAlexProvider(AcademicProvider):
         results = data.get("results") if isinstance(data, dict) else None
         if not isinstance(results, list):
             raise ProviderError(self.name, "malformed", "response has no 'results' list")
-        papers = []
-        for work in results:
-            if isinstance(work, dict):
-                paper = parse_work(work)
-                if paper is not None:
-                    papers.append(paper)
-        return papers
+        return parse_records((w for w in results if isinstance(w, dict)), parse_work, self.name)

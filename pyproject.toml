@@ -34,8 +34,10 @@ dependencies = [
 mcp = ["mcp>=2.4,<3"]
 dev = [
     "pytest>=8.0",
-    "ruff>=0.6",
-    "mypy>=1.10",
+    # Ruff's formatting and mypy's checks shift between releases. These ranges keep a new
+    # release from failing CI on code nobody touched; raise them deliberately.
+    "ruff>=0.17,<0.18",
+    "mypy>=2.5,<2.6",
 ]
 
 [project.scripts]
@@ -43,6 +45,21 @@ papertrail = "papertrail.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/papertrail"]
+
+# An explicit list, so that a stray local file (a .env, working notes, saved sessions)
+# can never end up in a source distribution, whatever .gitignore says.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/examples",
+    "/.env.example",
+    "/README.md",
+    "/LICENSE",
+    "/SECURITY.md",
+    "/CONTRIBUTING.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

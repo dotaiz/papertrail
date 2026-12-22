@@ -212,6 +212,45 @@ async def test_anthropic_stop_reasons_are_checked_before_reading_output():
         await provider.complete(system="s", user="u", schema=Answer)
     assert caught.value.kind == "truncated"
 
+    # Newer models can stop without matching the schema: malformed output, retried once.
+    unmatched = anthropic_ok(Answer(value=9), stop_reason="schema_enforcement_failed")
+    provider, beta, _ = anthropic_provider(beta=[unmatched, anthropic_ok(Answer(value=3))])
+    assert (await provider.complete(system="s", user="u", schema=Answer)).value == 3
+    assert len(beta.calls) == 2
+
+
+async def test_the_providers_own_explanation_goes_to_the_log_not_the_message(caplog):
+    """A bare "HTTP 400" cannot be acted on; the reason is logged, the report stays generic."""
+    reason = "This model needs 30-day data retention,\n  which this organization has turned off."
+    refused = anthropic.BadRequestError(
+        "bad request", response=sdk_response(400), body={"error": {"message": reason}}
+    )
+    provider, _, _ = anthropic_provider(beta=[refused])
+    with caplog.at_level("WARNING"), pytest.raises(LLMError) as caught:
+        await provider.complete(system="s", user="u", schema=Answer)
+    assert caught.value.message == "Anthropic API error (HTTP 400)."
+    assert "needs 30-day data retention, which this organization" in caplog.text
+    assert "sk-ant-test" not in caplog.text
+
+    caplog.clear()
+    refused = openai.BadRequestError(
+        "bad request", response=sdk_response(400), body={"message": "Unsupported value: 'x'." * 40}
+    )
+    provider, _ = openai_provider(refused)
+    with caplog.at_level("WARNING"), pytest.raises(LLMError) as caught:
+        await provider.complete(system="s", user="u", schema=Answer)
+    assert caught.value.message == "OpenAI API error (HTTP 400)."
+    assert "Unsupported value" in caplog.text and len(caplog.records[0].getMessage()) < 400
+    assert "sk-test" not in caplog.text
+
+    caplog.clear()
+    provider, _ = openai_provider(
+        openai.InternalServerError("x", response=sdk_response(500), body=None)
+    )
+    with caplog.at_level("WARNING"), pytest.raises(LLMError):
+        await provider.complete(system="s", user="u", schema=Answer)
+    assert "the provider gave no further detail" in caplog.text
+
 
 @pytest.mark.parametrize(
     ("error", "kind"),
@@ -289,6 +328,34 @@ async def test_identical_calls_are_served_from_cache():
     fresh = await llm.complete(system="s", user="u", schema=Answer, use_cache=False)
     assert (first.value, again.value, other.value, fresh.value) == (1, 1, 2, 3)
     assert llm.calls_made == 3
+
+
+async def test_token_use_is_counted_from_what_each_provider_reports():
+    usage = SimpleNamespace(input_tokens=1200, output_tokens=340, total_tokens=1540)
+    ok = openai_ok(Answer(value=1))
+    ok.usage = usage
+    cut_off = openai_ok(status="incomplete", reason="max_output_tokens")
+    cut_off.usage = SimpleNamespace(input_tokens=50, output_tokens=8000)
+    provider, _ = openai_provider(ok, cut_off, openai_ok(Answer(value=2)))
+    await provider.complete(system="s", user="one", schema=Answer)
+    with pytest.raises(LLMError):
+        await provider.complete(system="s", user="two", schema=Answer)
+    await provider.complete(system="s", user="three", schema=Answer)  # this response has no usage
+    # A response that was cut off is still billed, so it is still counted.
+    assert (provider.calls_made, provider.input_tokens, provider.output_tokens) == (3, 1250, 8340)
+
+    # Anthropic reports cached prompt tokens separately; they are part of the input.
+    message = anthropic_ok(Answer(value=3))
+    message.usage = SimpleNamespace(
+        input_tokens=900, cache_creation_input_tokens=100, cache_read_input_tokens=None,
+        output_tokens=250,
+    )  # fmt: skip
+    odd = anthropic_ok(Answer(value=4))
+    odd.usage = SimpleNamespace(input_tokens="many", output_tokens=True)  # ignored, not a crash
+    claude, _, _ = anthropic_provider(beta=(message, odd))
+    await claude.complete(system="s", user="one", schema=Answer)
+    await claude.complete(system="s", user="two", schema=Answer)
+    assert (claude.calls_made, claude.input_tokens, claude.output_tokens) == (2, 1000, 250)
 
 
 def test_factory_builds_the_selected_provider_only():

@@ -21,12 +21,22 @@ from papertrail.models.paper import (
 MAX_RESULTS_HARD_CAP = 50
 DEFAULT_YEARS_BACK = 2
 BEST_BET_MIN_RELEVANCE = 75
+LEXICAL_METHOD = "lexical-heuristic"  # RelevanceScore.method when no LLM assessed the paper
 MAX_YEARS_BACK = 100
 EARLIEST_YEAR = 1900
 
 
-def current_year() -> int:
+def _clock_year() -> int:
     return datetime.now(UTC).year
+
+
+def current_year() -> int:
+    """This calendar year (UTC).
+
+    Reads the clock through ``_clock_year`` so that tests can pin the year in one
+    place, however many modules have imported this function by name.
+    """
+    return _clock_year()
 
 
 class PeerReviewFilter(StrEnum):
@@ -169,6 +179,8 @@ class SearchLog(BaseModel):
     llm_provider: str | None = None
     llm_model: str | None = None
     llm_calls: int = 0
+    llm_input_tokens: int = 0  # as reported by the provider, for estimating cost
+    llm_output_tokens: int = 0
     limitations: list[str] = Field(default_factory=list)
 
 
@@ -195,10 +207,17 @@ class ResearchReport(BaseModel):
     def top_papers(self, n: int = 10) -> list[Paper]:
         return sorted(self.papers, key=rank_key)[:n]
 
+    @property
+    def search_failed(self) -> bool:
+        """No source returned anything and at least one reported an error (often: no network)."""
+        runs = self.search_log.providers
+        return not any(r.records_retrieved for r in runs) and any(r.errors for r in runs)
+
     def best_bets(self, n: int = 5) -> list[Paper]:
         """Papers that are both a strong match and well regarded: a place to start reading.
 
-        Needs a relevance score of at least 75 and an impact level of high or
+        Needs a relevance score of at least 75 given by the LLM (a keyword-overlap
+        estimate cannot show a strong match) and an impact level of high or
         exceptional. Retracted papers and papers whose record conflicts with the
         registry are left out.
         """
@@ -206,6 +225,8 @@ class ResearchReport(BaseModel):
             p
             for p in self.papers
             if p.score >= BEST_BET_MIN_RELEVANCE
+            and p.relevance is not None
+            and p.relevance.method != LEXICAL_METHOD
             and p.impact_rank >= IMPACT_RANK[ImpactLevel.HIGH]
             and not p.is_retracted
             and p.verification.status is not VerificationStatus.CONFLICT

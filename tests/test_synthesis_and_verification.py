@@ -201,6 +201,27 @@ async def test_author_name_differences_do_not_cause_a_conflict():
     assert other_person.verification.status is VerificationStatus.PARTIAL
 
 
+async def test_titles_and_names_in_other_scripts_are_compared_properly():
+    """A Chinese title that matches its registry record is verified, not a "conflict"."""
+    title = "基于深度学习的医学图像合成：方法、应用与未来方向"
+    same = make_paper(title, doi="10.1234/example.1", authors=("张伟",))
+    romanised = make_paper(title, doi="10.1234/example.2", authors=("Wei Zhang",))
+    other_author = make_paper(title, doi="10.1234/example.3", authors=("李娜",))
+    wrong = make_paper(
+        "联邦学习在地质钻进过程中的应用研究", doi="10.1234/example.4", authors=("张伟",)
+    )
+    items = [crossref_item(n, title=[title], author=[{"name": "张伟"}]) for n in (1, 2, 3, 4)]
+    await verify([same, romanised, other_author, wrong], registry_http(items))
+    assert same.verification.status is VerificationStatus.VERIFIED
+    assert "Title matches registry record" in same.verification.checks
+    # The same person romanised by one source cannot be told apart by spelling: no complaint.
+    assert romanised.verification.status is VerificationStatus.VERIFIED
+    # Two different names in the same script are a real difference.
+    assert other_author.verification.status is VerificationStatus.PARTIAL
+    assert wrong.verification.status is VerificationStatus.CONFLICT
+    assert "Title differs" in wrong.verification.issues[0]
+
+
 async def test_registry_retraction_is_propagated():
     item = crossref_item(1, **{"updated-by": [{"type": "retraction", "DOI": "10.1234/notice"}]})
     paper = make_paper(
@@ -277,6 +298,47 @@ async def test_registry_outage_is_reported_not_hidden():
     assert any("Crossref DOI verification was incomplete" in note for note in limitations)
     assert paper.verification.status is VerificationStatus.UNVERIFIED
     assert "could not be checked" in paper.verification.issues[0]
+
+
+async def test_a_formula_marked_up_by_the_registry_is_not_a_title_conflict():
+    """Seen live: OpenAlex gave "Li15P4S16Cl3", Crossref the same with <sub> markup."""
+    paper = make_paper(
+        "Strategies of Enhancing Ionic Conductivity in Model Solid\u2010State Electrolyte Li15P4S16Cl3",
+        doi="10.1234/example.1",
+        year=2025,
+    )
+    marked_up = (
+        "Strategies of Enhancing Ionic Conductivity in Model Solid\u2010State Electrolyte "
+        "Li<sub>15</sub>P<sub>4</sub>S<sub>16</sub>Cl<sub>3</sub>"
+    )
+    assert await verify([paper], registry_http([crossref_item(1, title=[marked_up])])) == []
+    assert paper.verification.status is VerificationStatus.VERIFIED
+    assert "Title matches registry record" in paper.verification.checks
+
+    # A registry that spaces the formula out is the same title too.
+    spaced = make_paper(paper.title, doi="10.1234/example.1", year=2025)
+    plain = marked_up.split("Li<sub>")[0] + "Li 15 P 4 S 16 Cl 3"
+    await verify([spaced], registry_http([crossref_item(1, title=[plain])]))
+    assert spaced.verification.status is VerificationStatus.VERIFIED
+
+
+async def test_a_briefly_rate_limited_registry_lookup_is_retried():
+    """Crossref refusing a lookup a few times must not leave the papers unconfirmed."""
+    answers = iter([429, 429, 503, 429])
+
+    def busy_then_fine(request):
+        status = next(answers, 200)
+        if status != 200:
+            return httpx.Response(status)
+        return json_response(crossref_payload([crossref_item(1)]))
+
+    paper = make_paper(
+        "Example study 1 of federated learning in medical imaging", doi="10.1234/example.1"
+    )
+    http = make_http({"api.crossref.org": busy_then_fine, "doi.org": lambda r: httpx.Response(503)})
+    assert await verify([paper], http) == []
+    assert paper.verification.status is VerificationStatus.VERIFIED
+    assert len(http.calls) == 5  # four refusals, then the answer
 
 
 async def test_preprint_doi_older_than_the_published_year_is_not_a_conflict():

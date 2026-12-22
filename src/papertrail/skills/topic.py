@@ -58,8 +58,8 @@ def _clean_list(values: list[str], limit: int, max_length: int = 120) -> list[st
 
 def heuristic_analysis(request: ResearchRequest) -> TopicAnalysis:
     """Keyword-only analysis used when no LLM is available."""
-    tokens = tokenize(request.topic)
-    question_tokens = tokenize(request.question or "")
+    tokens = tokenize(request.topic, split_unspaced=False)
+    question_tokens = tokenize(request.question or "", split_unspaced=False)
     counts = Counter(tokens + question_tokens)
     concepts = [term for term, _ in counts.most_common(8)]
     queries = [request.topic]

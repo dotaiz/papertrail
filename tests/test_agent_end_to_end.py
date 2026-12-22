@@ -11,6 +11,7 @@ from papertrail.core.errors import LLMError
 from papertrail.core.store import SessionStore
 from papertrail.models.paper import VerificationStatus
 from papertrail.models.research import ResearchRequest
+from papertrail.skills.report import render_markdown
 from tests.conftest import (
     FakeLLM,
     arxiv_entry,
@@ -132,6 +133,11 @@ async def test_full_workflow_with_llm(tmp_path):
     assert report.synthesis.available and report.synthesis.executive_summary
     assert report.synthesis.research_gaps and report.synthesis.research_gaps[0].basis == "inferred"
     assert report.search_log.llm_provider == "fake" and report.search_log.llm_calls == 6
+    # Token use is recorded for this session alone (the fake reports 1000 in, 200 out per call).
+    assert (report.search_log.llm_input_tokens, report.search_log.llm_output_tokens) == (6000, 1200)
+    assert "6 LLM calls (6,000 input and 1,200 output tokens" in render_markdown(report)
+    again = await agent.run(request(topic="a second topic about federated learning"))
+    assert again.search_log.llm_calls == 6 and again.search_log.llm_input_tokens == 6000
     assert report.search_log.queries[0] == "federated learning in medical imaging"
     assert {r.provider for r in report.search_log.providers} == {
         "openalex", "crossref", "arxiv", "europepmc", "semanticscholar"
@@ -174,6 +180,7 @@ async def test_workflow_without_any_llm(tmp_path):
     assert all(p.analysis is None for p in report.papers)
     assert report.synthesis.available is False
     assert report.search_log.llm_provider is None and report.search_log.llm_calls == 0
+    assert "selected; 0 LLM calls\n" in render_markdown(report)  # and no token figures
     assert any("No LLM was used" in note for note in report.search_log.limitations)
     assert report.analysis.method == "heuristic"
 
@@ -215,9 +222,9 @@ async def test_empty_search_results(tmp_path):
     report = await agent.run(request())
     assert report.papers == []
     assert report.synthesis.available is False
-    assert any(
-        "No academic provider returned any records" in n for n in report.search_log.limitations
-    )
+    notes = report.search_log.limitations
+    assert any("No academic source returned any records for this search" in n for n in notes)
+    assert report.search_failed is False  # the sources answered; there was just nothing to find
     assert [name for name, _, _ in llm.prompts] == [
         "TopicAnalysisOutput"
     ]  # nothing to score or summarise
@@ -232,6 +239,11 @@ async def test_all_providers_failing_still_returns_a_report(tmp_path):
     searched = [r for r in report.search_log.providers if not r.skipped_reason]
     assert all(run.errors for run in searched)
     assert any("foundational works failed" in note for note in report.search_log.limitations)
+    # The first thing the user is told is that the sources could not be reached, and why.
+    first = report.search_log.limitations[0]
+    assert first.startswith("No academic source returned any records: openalex, crossref")
+    assert "internet connection" in first
+    assert report.search_failed is True
 
 
 async def test_result_cap_min_relevance_and_no_padding(tmp_path):
