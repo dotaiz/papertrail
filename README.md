@@ -98,9 +98,9 @@ All configuration comes from environment variables, usually through a local `.en
 |---|---|---|
 | `LLM_PROVIDER` | auto | `openai`, `anthropic` or `none`. If empty, PaperTrail uses whichever key is present. |
 | `OPENAI_API_KEY` | | Needed only when the provider is OpenAI. |
-| `OPENAI_MODEL` | `gpt-5.4-mini` | Any OpenAI model that supports structured output through the Responses API. |
+| `OPENAI_MODEL` | `gpt-5.4-mini` | Your default OpenAI model: any that supports structured output through the Responses API. Another can be chosen for one session. |
 | `ANTHROPIC_API_KEY` | | Needed only when the provider is Anthropic. |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Any Claude model that supports structured output. |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Your default Claude model: any that supports structured output. Another can be chosen for one session. |
 | `MAX_SEARCH_RESULTS` | `50` | Largest number of papers per session. The hard limit is 50. |
 | `DEFAULT_YEARS_BACK` | `2` | Search window when you do not choose one. In 2026 this means 2024 to 2026. |
 | `MAX_LLM_CONCURRENCY` | `3` | LLM requests allowed at once. |
@@ -121,6 +121,14 @@ papertrail serve --port 9000
 ```
 
 The page asks for your topic, an optional specific question, how far back to look and how many papers you want. Under **More filters** you can set exact years, a minimum relevance score, a minimum impact level or citation count, publication types, sources, preprint handling and open access only.
+
+**AI model for this session** sits beside the paper count, because together they decide what a session costs:
+
+- **Provider** offers Anthropic and OpenAI. One whose key is not configured is greyed out, and a small label says for each whether its key was found. The page only learns *whether* a key is set, never the key; keys are added in `.env`, not on the page.
+- **Model** lists the models PaperTrail was tested with, each with what was checked and roughly what a session cost. **Another model…** lets you type any name your key can use. A name the provider does not know stops the session at once with a message, before anything is searched.
+- **None: search only** runs a session without any AI, free, even when a key is configured.
+
+The choice applies to the session you start and is remembered by your browser. What `.env` configures stays the default.
 
 While a session runs you see real progress from each stage (searching, scoring, verifying, and so on). When it finishes, four tabs show:
 
@@ -167,6 +175,8 @@ Useful options for `research`:
 | `--min-citations N` | Keep only papers cited at least N times. |
 | `--no-foundational` | Do not add older, highly cited works from before the year range. |
 | `--no-cache` | Ignore cached API and LLM responses. |
+| `--provider NAME` | Use `openai`, `anthropic` or `none` (search only) for this session instead of the configured provider. Its key must be set. |
+| `--model NAME` | Use this model for this session, for example `--model claude-haiku-5-5`. |
 | `-y`, `--yes` | Never prompt; use defaults for anything not given. |
 
 Exports are written to `./papertrail_output` unless you pass `--output-dir`.
@@ -289,7 +299,7 @@ List prices used, per million tokens in and out: `claude-opus-5-5` $4 and $20, `
 Things worth knowing before you choose:
 
 - **Cost follows the number of candidates assessed, not the number of papers you ask for.** From your year range PaperTrail assesses about three and a half candidates for each paper wanted, never fewer than 36 (when that many were found) and never more than 100, and it adds up to 16 older works. In the sessions above that came to 52 candidates for 5 or 8 papers, 70 for 15 and 112 to 116 for 50, so a 5-paper session is not ten times cheaper than a 50-paper one. An impact or citation filter always assesses the full 100, which is why the filtered 10-paper session above cost more than the 15-paper one.
-- **To change the model**, set `ANTHROPIC_MODEL` or `OPENAI_MODEL` in `.env`. Any model with structured output should work, and `papertrail check` tells you with one small request whether your key can use it. On 22 December 2026 the check passed with `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-sonnet-5-5` and `claude-haiku-5-5`; of these only `claude-haiku-5-5` has also run a full session. A smaller model costs far less; how much the written overview loses with one has not been measured.
+- **To change the model** for one session, pick it on the web page or pass `--model` (and `--provider`) on the command line. To change your default, set `ANTHROPIC_MODEL` or `OPENAI_MODEL` in `.env`. Any model with structured output should work, and `papertrail check --model NAME` tells you with one small request whether your key can use it. On 22 December 2026 the check passed with `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-sonnet-5-5` and `claude-haiku-5-5`; of these only `claude-haiku-5-5` has also run a full session. A smaller model costs far less; how much the written overview loses with one has not been measured.
 - **Repeating a session is free for a day.** Answers are cached locally with the search results. Running the same request again within the cache lifetime (24 hours by default) asks the LLM nothing, and the report says how many answers were reused. `--no-cache` turns this off.
 - **Search-only mode costs nothing.** A 50-paper search-only session took 23 seconds.
 
@@ -383,7 +393,7 @@ What has been validated against live services is listed in [`docs/validation.md`
 | `papertrail: command not found` | The virtual environment is not active. In the project folder run `source .venv/bin/activate` (Windows: `.venv\Scripts\activate`). |
 | `LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is not set` | Add the key to `.env`, or leave `LLM_PROVIDER` empty so PaperTrail uses whichever key it finds. |
 | `... rejected the API key` | The key in `.env` is mistyped, expired or revoked. `papertrail check` tests it. If this happens mid-session, PaperTrail finishes in search-only mode and says so. |
-| `model '...' was not found` | Your key cannot use the default model. Set `OPENAI_MODEL` or `ANTHROPIC_MODEL` in `.env` to one it can. |
+| `model '...' was not found` | The provider does not know that model name, or your key cannot use it. Nothing was searched and nothing was charged. Pick another model on the page or with `--model`, or change `OPENAI_MODEL` or `ANTHROPIC_MODEL` in `.env`. `papertrail check --model NAME` tests a name. |
 | `... API error (HTTP 400)` | The LLM provider refused the request. Its explanation is in the terminal where PaperTrail is running, on a line that starts with `WARNING`. The usual cause is a model that your account cannot use with its current settings. |
 | `Port 8765 is already in use` | PaperTrail is probably still running in another terminal. Use that one, or start a second on another port: `papertrail serve --port 8766`. |
 | "No papers were found, because the academic sources could not be reached" | Check your internet connection. Behind a company proxy, set the usual `HTTPS_PROXY` variable in your shell before starting PaperTrail (`.env` only holds PaperTrail's own settings). |
@@ -398,7 +408,7 @@ What has been validated against live services is listed in [`docs/validation.md`
 
 ## Security
 
-- API keys come from environment variables only and are excluded from logs, reports, exports and browser responses.
+- API keys come from environment variables only and are excluded from logs, reports, exports and browser responses. The web page is told whether a key is configured, never the key, and has no field for entering one.
 - A `.env` file can set PaperTrail's own settings and nothing else. It cannot set a proxy, a certificate file or the address a key is sent to.
 - Requests for papers go only to an allowlist of official API hosts, over HTTPS, without following redirects, with a limit on how large a response may be and how long it may take. LLM requests go through the official OpenAI and Anthropic SDKs.
 - Titles, abstracts and metadata from external sources are treated as untrusted data. They are wrapped in randomly named delimiters before reaching the LLM, the LLM is told not to follow instructions inside them, and papers containing instruction-like text are flagged. Whatever the LLM returns, scores are clamped in code and citations are checked against the retrieved list. This limits what an instruction hidden in a paper can do. It cannot stop a model from being swayed by one: see [`SECURITY.md`](SECURITY.md).

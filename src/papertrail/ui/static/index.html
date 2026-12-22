@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1d35">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <title>PaperTrail</title>
   <link rel="stylesheet" href="/static/style.css">
@@ -15,7 +17,7 @@
         <h1>PaperTrail</h1>
         <p class="tagline">Follow the evidence. Discover the research.</p>
       </div>
-      <p id="llm-status" class="chip" aria-live="polite">Loading configuration…</p>
+      <p class="header-status"><span id="llm-status" class="chip" aria-live="polite">Loading configuration…</span></p>
     </div>
   </header>
 
@@ -45,6 +47,24 @@
             <p id="max-hint" class="hint">Up to 50 per session.</p>
           </div>
         </div>
+
+        <fieldset class="model-choice">
+          <legend>AI model for this session</legend>
+          <div class="grid-2">
+            <div>
+              <label for="llm-provider">Provider</label>
+              <select id="llm-provider" name="llm_provider" aria-describedby="llm-keys"></select>
+              <p id="llm-keys" class="key-row"></p>
+            </div>
+            <div>
+              <label for="llm-model">Model</label>
+              <select id="llm-model" name="llm_model" aria-describedby="llm-hint"></select>
+              <input id="llm-model-custom" type="text" maxlength="100" autocomplete="off" spellcheck="false"
+                aria-label="Model name" placeholder="Model name, exactly as the provider writes it" hidden>
+              <p id="llm-hint" class="hint"></p>
+            </div>
+          </div>
+        </fieldset>
 
         <details class="filters">
           <summary>More filters</summary>

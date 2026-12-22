@@ -45,6 +45,18 @@ def _csv_list(value: str) -> list[str]:
     return [item.strip().lower() for item in value.split(",") if item.strip()]
 
 
+def _add_llm_choice(parser: argparse.ArgumentParser, what: str) -> None:
+    parser.add_argument(
+        "--provider",
+        choices=["openai", "anthropic", "none"],
+        help=f"LLM provider for {what} instead of the configured one; its key must be set "
+        "('none' means search-only)",
+    )
+    parser.add_argument(
+        "--model", help=f"LLM model for {what} instead of the configured one, e.g. claude-haiku-5-5"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="papertrail",
@@ -124,6 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     research.add_argument(
         "-y", "--yes", action="store_true", help="never prompt; use defaults for anything not given"
     )
+    _add_llm_choice(research, "this session")
 
     serve = sub.add_parser("serve", help="start the local web interface")
     serve.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
@@ -137,7 +150,10 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("-f", "--format", type=_formats, default=["markdown"])
     export.add_argument("-o", "--output-dir", default="papertrail_output")
 
-    sub.add_parser("check", help="validate configuration and test each provider with one live call")
+    check = sub.add_parser(
+        "check", help="validate configuration and test each provider with one live call"
+    )
+    _add_llm_choice(check, "the check")
     sub.add_parser("mcp", help="run PaperTrail as an MCP server over stdio (needs the 'mcp' extra)")
     return parser
 
@@ -196,6 +212,8 @@ def build_request(
         min_citations=args.min_citations,
         include_foundational=not args.no_foundational,
         use_cache=not args.no_cache,
+        llm_provider=args.provider,
+        llm_model=args.model,
     )
 
 
@@ -247,14 +265,16 @@ async def run_research(args: argparse.Namespace, settings: Settings) -> int:
     interactive = not args.yes and sys.stdin.isatty()
     request = build_request(args, settings, interactive)
     year_from, year_to = request.window
-    llm = f"{settings.llm_provider} / {settings.llm_model}" if settings.llm_enabled else "none"
+    chosen = settings.with_llm(request.llm_provider, request.llm_model)
+    llm = f"{chosen.llm_provider} / {chosen.llm_model}" if chosen.llm_enabled else "none"
     print(f"Topic:   {request.topic}")
     print(
         f"Window:  {year_from}-{year_to}   Papers wanted: up to {request.max_results}   LLM: {llm}"
     )
-    if not settings.llm_enabled:
+    if not chosen.llm_enabled:
+        why = "No LLM key configured" if not settings.llm_enabled else "No LLM chosen"
         print(
-            "No LLM key configured: running in search-only mode (keyword relevance, no summaries).",
+            f"{why}: running in search-only mode (keyword relevance, no summaries).",
             file=sys.stderr,
         )
 
@@ -316,7 +336,11 @@ async def run_check(settings: Settings) -> int:
 
     print("Configuration")
     for key, value in settings.public_summary().items():
-        print(f"  {key}: {value}")
+        if key != "llm_options":
+            print(f"  {key}: {value}")
+    for option in settings.llm_options():
+        state = f"key found, model {option['model']}" if option["key_configured"] else "no key"
+        print(f"  {option['provider']}: {state}")
 
     failures = 0
     http = HttpClient(timeout=settings.http_timeout_seconds)
@@ -402,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "export":
             return run_export(args, settings)
         if args.command == "check":
-            return asyncio.run(run_check(settings))
+            return asyncio.run(run_check(settings.with_llm(args.provider, args.model)))
         if args.command == "serve":
             from papertrail.ui.app import serve
 

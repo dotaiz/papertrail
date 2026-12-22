@@ -115,3 +115,9 @@ The HTTP client used to read a whole response and then look at it. A service tha
 ## 26. Citations stay where the model wrote them
 
 Statements in the synthesis are stored as text plus a list of cited papers. The first version deleted every citation marker from the text and showed the list after it. A live report exposed the flaw: "10 questions in [P11], 40 in [P6]" became "10 questions in, 40 in", and each sentence lost the link between a figure and its source. Markers are now renumbered and left in place, unknown ones are still removed, and the list after a statement shows only the papers its text does not already name.
+
+## 27. The model is chosen per session; keys stay in the environment
+
+The model decides most of what a session costs, and the first versions fixed it in `.env`, so trying a cheaper model meant editing a file and restarting. The request now carries an optional provider and model, and the web page and the command line both offer the choice.
+
+Three limits were kept on purpose. Keys are never entered on the page: it is told only whether each key is configured, so the page stays unable to read or change a secret. A provider can be chosen only if its key is already configured, and the server checks that, not the page. And the list of suggestions holds only models that were run against the live service, each labelled with what was checked; other names can be typed, but the list does not vouch for them. A name the provider does not know used to fail call after call and end in a search-only report; it now stops the session at the first call with the provider's answer. The MCP tools do not accept a model, so an assistant cannot move a session to a costlier one.

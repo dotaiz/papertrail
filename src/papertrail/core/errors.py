@@ -31,8 +31,8 @@ class ProviderError(PaperTrailError):
 class LLMError(PaperTrailError):
     """An LLM call failed.
 
-    ``kind`` is one of: auth, rate_limited, timeout, network, refusal, truncated,
-    invalid_output, api.
+    ``kind`` is one of: auth, model (the model does not exist), rate_limited, timeout,
+    network, refusal, truncated, invalid_output, api.
     """
 
     def __init__(self, kind: str, message: str) -> None:

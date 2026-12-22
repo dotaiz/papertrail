@@ -13,13 +13,38 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from papertrail.core.errors import ConfigError
-from papertrail.models.research import DEFAULT_YEARS_BACK, MAX_RESULTS_HARD_CAP
+from papertrail.models.research import DEFAULT_YEARS_BACK, MAX_RESULTS_HARD_CAP, MODEL_NAME_RE
 
 DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
 ALL_PROVIDERS = ("openalex", "crossref", "arxiv", "europepmc", "semanticscholar")
 
 LLMProviderName = Literal["openai", "anthropic", "none"]
+LLM_LABELS = {"anthropic": "Anthropic", "openai": "OpenAI"}
+# Models offered for selection. Only models that were run against the live service are
+# listed, each with what was checked; any other name can still be typed in. The costs
+# are what the sessions in docs/validation.md came to at list prices on 22 December 2026.
+SUGGESTED_MODELS: dict[str, tuple[tuple[str, str], ...]] = {
+    "anthropic": (
+        (
+            "claude-opus-5-5",
+            "Full sessions tested. About $0.86 for 15 papers and $1.70 for 50 (December 2026).",
+        ),
+        (
+            "claude-haiku-5-5",
+            "Full sessions tested. Fastest and cheapest: about $0.02 for 5 papers (December 2026).",
+        ),
+        ("claude-sonnet-5-5", "Connection check passed; no full session has been run with it."),
+        ("claude-sonnet-5-6", "Connection check passed; no full session has been run with it."),
+        ("claude-opus-5-6", "Connection check passed; no full session has been run with it."),
+    ),
+    "openai": (
+        (
+            "gpt-5.4-mini",
+            "Full sessions tested. About $0.07 for 8 papers and $0.17 for 35 (December 2026).",
+        ),
+    ),
+}
 log = logging.getLogger(__name__)
 
 # Every variable PaperTrail reads. Nothing else is taken from a .env file: a file in
@@ -96,6 +121,64 @@ class Settings(BaseModel):
     def llm_enabled(self) -> bool:
         return self.llm_provider != "none"
 
+    def key_for(self, provider: str) -> str | None:
+        return {"openai": self.openai_api_key, "anthropic": self.anthropic_api_key}.get(provider)
+
+    def model_for(self, provider: str) -> str | None:
+        return {"openai": self.openai_model, "anthropic": self.anthropic_model}.get(provider)
+
+    def with_llm(self, provider: str | None, model: str | None) -> Settings:
+        """These settings with another LLM chosen for one session.
+
+        ``provider`` None keeps the configured provider and ``model`` None keeps that
+        provider's configured model. A provider can be chosen only if its key is
+        configured: the choice never brings a key with it.
+        """
+        if provider is None and model is None:
+            return self
+        chosen = provider or self.llm_provider
+        if chosen == "none":
+            if provider is None:
+                raise ConfigError(
+                    "A model was chosen, but no LLM key is configured. Add OPENAI_API_KEY "
+                    "or ANTHROPIC_API_KEY to .env first."
+                )
+            return self.model_copy(update={"llm_provider": "none"})
+        if chosen not in LLM_LABELS:
+            raise ConfigError(f"Unknown LLM provider {chosen!r}.")
+        if not self.key_for(chosen):
+            raise ConfigError(
+                f"{LLM_LABELS[chosen]} cannot be used: {chosen.upper()}_API_KEY is not set. "
+                "Add it to .env and restart PaperTrail."
+            )
+        update: dict[str, object] = {"llm_provider": chosen}
+        if model is not None:
+            if not MODEL_NAME_RE.fullmatch(model):
+                raise ConfigError(f"{model[:40]!r} is not a valid model name.")
+            update[f"{chosen}_model"] = model
+        return self.model_copy(update=update)
+
+    def llm_options(self) -> list[dict[str, object]]:
+        """What can be chosen for a session: per provider, whether its key is configured
+        (never the key), the configured model and the models that were tested."""
+        options: list[dict[str, object]] = []
+        for provider, label in LLM_LABELS.items():
+            configured = self.model_for(provider) or ""
+            suggested = [{"id": name, "note": note} for name, note in SUGGESTED_MODELS[provider]]
+            if configured not in {name for name, _ in SUGGESTED_MODELS[provider]}:
+                note = "Set in your configuration. Not among the models PaperTrail was tested with."
+                suggested.insert(0, {"id": configured, "note": note})
+            options.append(
+                {
+                    "provider": provider,
+                    "label": label,
+                    "key_configured": bool(self.key_for(provider)),
+                    "model": configured,
+                    "suggested": suggested,
+                }
+            )
+        return options
+
     def public_summary(self) -> dict[str, object]:
         """Settings that are safe to show in a UI or log. Never includes credentials."""
         return {
@@ -104,6 +187,7 @@ class Settings(BaseModel):
             "llm_enabled": self.llm_enabled,
             "max_search_results": self.max_search_results,
             "default_years_back": self.default_years_back,
+            "llm_options": self.llm_options(),
             "enabled_providers": self.enabled_providers,
             "openalex_key_configured": bool(self.openalex_api_key),
             "semantic_scholar_key_configured": bool(self.semantic_scholar_api_key),

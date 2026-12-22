@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from papertrail.models.paper import (
     IMPACT_RANK,
@@ -24,6 +25,11 @@ BEST_BET_MIN_RELEVANCE = 75
 LEXICAL_METHOD = "lexical-heuristic"  # RelevanceScore.method when no LLM assessed the paper
 MAX_YEARS_BACK = 100
 EARLIEST_YEAR = 1900
+
+LLMChoice = Literal["openai", "anthropic", "none"]
+# A model name can be typed into the page, so it is held to the characters model names
+# use: it is sent to the provider and printed in reports.
+MODEL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
 
 
 def _clock_year() -> int:
@@ -69,6 +75,20 @@ class ResearchRequest(BaseModel):
     min_citations: int | None = Field(default=None, ge=0, le=1_000_000)
     include_foundational: bool = True
     use_cache: bool = True
+    # The LLM for this session. Nothing given means the configured one. A provider can
+    # only be chosen if its key is configured; "none" asks for search-only mode.
+    llm_provider: LLMChoice | None = None
+    llm_model: str | None = None
+
+    @field_validator("llm_model")
+    @classmethod
+    def _plain_model_name(cls, value: str | None) -> str | None:
+        value = (value or "").strip() or None
+        if value is not None and not MODEL_NAME_RE.fullmatch(value):
+            raise ValueError(
+                "a model name is up to 100 letters, digits, dots, dashes, colons or slashes"
+            )
+        return value
 
     @model_validator(mode="after")
     def _resolve_window(self) -> ResearchRequest:

@@ -50,9 +50,9 @@ class OpenAIProvider(LLMProvider):
             raise LLMError("auth", "The OpenAI key is not allowed to use this model.") from exc
         except openai.NotFoundError as exc:
             raise LLMError(
-                "api",
-                f"OpenAI model {self.model!r} was not found. Set OPENAI_MODEL to a model "
-                "your key can use.",
+                "model",
+                f"OpenAI model {self.model!r} was not found. Choose another model: on the "
+                "page, with --model, or with OPENAI_MODEL in .env.",
             ) from exc
         except openai.RateLimitError as exc:
             raise LLMError("rate_limited", "OpenAI rate limit or quota reached.") from exc

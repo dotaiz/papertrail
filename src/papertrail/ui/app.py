@@ -118,6 +118,10 @@ def create_app(
             raise HTTPException(409, "A research session is already running. Please wait for it.")
         if request.max_results > settings.max_search_results:
             request = request.model_copy(update={"max_results": settings.max_search_results})
+        try:  # a provider without a key is refused here, so the form can say why
+            research_agent.settings.with_llm(request.llm_provider, request.llm_model)
+        except ConfigError as exc:
+            raise HTTPException(422, str(exc)) from exc
         for old_id in [i for i, j in jobs.items() if j.done][:-MAX_FINISHED_JOBS]:
             jobs.pop(old_id, None)
         job_id = secrets.token_hex(8)

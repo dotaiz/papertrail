@@ -131,8 +131,13 @@ def fake_session(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("PAPERTRAIL_DATA_DIR", str(tmp_path / "data"))
 
+    def fake_llm(settings, cache):  # whatever LLM a session asks for, it gets a fake
+        return FakeLLM() if settings.llm_enabled else None
+
     def agent_with_fake_network(settings, **kwargs):
-        return ResearchAgent(settings, http=make_http(default_routes()), llm=FakeLLM(), **kwargs)
+        return ResearchAgent(
+            settings, http=make_http(default_routes()), llm_factory=fake_llm, **kwargs
+        )
 
     monkeypatch.setattr("papertrail.agent.research_agent.ResearchAgent", agent_with_fake_network)
     return ["--env-file", str(tmp_path / "none.env"), "research", "-y", "-n", "5", "-f", "md"]
@@ -170,6 +175,21 @@ def test_the_report_is_written_before_the_results_are_printed(monkeypatch, tmp_p
     with pytest.raises(BrokenPipeError):
         cli.main([*argv, "federated learning in medical imaging", "-o", str(tmp_path / "out")])
     assert [p.suffix for p in (tmp_path / "out").iterdir()] == [".md"]
+
+
+def test_cli_can_choose_the_llm_for_one_session(monkeypatch, tmp_path, capsys):
+    argv = fake_session(monkeypatch, tmp_path)
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    topic, out = "federated learning in medical imaging", ["-o", str(tmp_path / "out")]
+
+    assert cli.main([*argv, topic, *out, "--model", "claude-haiku-5-5"]) == 0
+    assert "LLM: anthropic / claude-haiku-5-5" in capsys.readouterr().out
+    assert cli.main([*argv, topic, *out, "--provider", "none"]) == 0
+    printed = capsys.readouterr()
+    assert "LLM: none" in printed.out and "No LLM chosen" in printed.err
+    assert cli.main([*argv, topic, *out, "--provider", "openai"]) == 1
+    assert "OPENAI_API_KEY is not set" in capsys.readouterr().err
 
 
 def test_cli_says_when_the_sources_cannot_be_reached(monkeypatch, tmp_path, capsys):
@@ -308,6 +328,27 @@ def test_config_endpoint_exposes_limits_but_no_secrets(client):
     s2 = next(p for p in data["providers"] if p["name"] == "semanticscholar")
     assert s2["available"] is False and "SEMANTIC_SCHOLAR_API_KEY" in s2["note"]
     assert "sk-must-never-leak" not in response.text and "private@example.org" not in response.text
+    keys = {option["provider"]: option["key_configured"] for option in data["llm_options"]}
+    assert keys == {"anthropic": False, "openai": True}  # which key is present, never the key
+
+
+def test_the_llm_for_a_session_can_be_chosen_from_the_page(client):
+    no_key = client.post(
+        "/api/research", json={"topic": "valid topic", "llm_provider": "anthropic"}
+    )
+    assert no_key.status_code == 422 and "ANTHROPIC_API_KEY is not set" in no_key.json()["detail"]
+    bad_name = client.post("/api/research", json={"topic": "valid topic", "llm_model": "a b"})
+    assert bad_name.status_code == 422
+    assert client.get("/api/sessions").json() == []  # neither started anything
+
+    started = client.post(
+        "/api/research",
+        json={"topic": "federated learning in medical imaging", "llm_provider": "none"},
+    )
+    result = wait_for_job(client, started.json()["job_id"])
+    report = client.get(f"/api/sessions/{result['session_id']}").json()
+    assert report["search_log"]["llm_provider"] is None and report["search_log"]["llm_calls"] == 0
+    assert report["papers"] and report["request"]["llm_provider"] == "none"
 
 
 def test_research_request_validation(client):

@@ -8,7 +8,7 @@ import pytest
 from papertrail.agent.research_agent import ResearchAgent
 from papertrail.core.cache import Cache
 from papertrail.core.config import Settings
-from papertrail.core.errors import LLMError
+from papertrail.core.errors import ConfigError, LLMError
 from papertrail.core.store import SessionStore
 from papertrail.models.paper import VerificationStatus
 from papertrail.models.research import ResearchRequest
@@ -219,6 +219,86 @@ async def test_invalid_llm_key_degrades_to_search_only(tmp_path):
     assert report.papers and report.search_log.llm_provider is None
     assert len(llm.prompts) == 1  # no further calls after the key was rejected
     assert any("rejected the API key" in note for note in report.search_log.limitations)
+
+
+class NamedFakeLLM(FakeLLM):
+    """A fake that carries the provider and model it was built for."""
+
+    def __init__(self, provider: str, model: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.name, self.model = provider, model
+
+
+def agent_with_choices(tmp_path, built: list, **llm_kwargs) -> ResearchAgent:
+    """An agent configured for Anthropic whose LLMs are fakes built on request."""
+
+    def factory(settings, cache):
+        if not settings.llm_enabled:
+            return None
+        llm = NamedFakeLLM(settings.llm_provider, settings.llm_model, **llm_kwargs)
+        built.append(llm)
+        return llm
+
+    settings = Settings(
+        data_dir=tmp_path, llm_provider="anthropic", anthropic_api_key="sk-ant-test"
+    )
+    return ResearchAgent(
+        settings,
+        http=make_http(default_routes()),
+        store=SessionStore(tmp_path),
+        llm_factory=factory,
+    )
+
+
+async def test_a_session_runs_on_the_model_chosen_for_it(tmp_path):
+    built: list[NamedFakeLLM] = []
+    agent = agent_with_choices(tmp_path, built)
+    configured = built[0]
+
+    default = await agent.run(request())
+    assert default.search_log.llm_model == "claude-opus-5-5" and len(built) == 1
+
+    chosen = await agent.run(request(llm_model="claude-haiku-5-5"))
+    assert (chosen.search_log.llm_provider, chosen.search_log.llm_model) == (
+        "anthropic",
+        "claude-haiku-5-5",
+    )
+    assert chosen.request.llm_model == "claude-haiku-5-5"  # the report records the choice
+    assert chosen.search_log.llm_calls == len(built[1].prompts) > 0
+    calls_on_configured = len(configured.prompts)
+
+    await agent.run(request(llm_model="claude-haiku-5-5", topic="federated learning again"))
+    assert len(built) == 2  # the same choice reuses its client
+    await agent.run(request(llm_provider="anthropic", llm_model="claude-opus-5-5"))
+    assert len(built) == 2  # naming the configured model is the configured client
+    assert len(configured.prompts) > calls_on_configured
+
+
+async def test_a_session_can_be_run_without_the_configured_llm(tmp_path):
+    built: list[NamedFakeLLM] = []
+    agent = agent_with_choices(tmp_path, built)
+    report = await agent.run(request(llm_provider="none", min_relevance=0))
+    assert report.papers and report.search_log.llm_provider is None
+    assert report.search_log.llm_calls == 0 and not built[0].prompts
+    assert report.analysis.method == "heuristic"
+
+
+async def test_a_provider_whose_key_is_missing_is_refused_before_anything_runs(tmp_path):
+    built: list[NamedFakeLLM] = []
+    agent = agent_with_choices(tmp_path, built)
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY is not set"):
+        await agent.run(request(llm_provider="openai"))
+    assert agent.http.calls == [] and len(built) == 1
+
+
+async def test_a_model_that_does_not_exist_stops_the_session_at_once(tmp_path):
+    built: list[NamedFakeLLM] = []
+    missing = LLMError("model", "Anthropic model 'claude-typo' was not found.")
+    agent = agent_with_choices(tmp_path, built, fail={"TopicAnalysisOutput": missing})
+    with pytest.raises(LLMError, match="was not found"):
+        await agent.run(request(llm_model="claude-typo"))
+    assert len(built[1].prompts) == 1  # one call, not one per stage
+    assert agent.http.calls == []  # and no search was made for a session that cannot finish
 
 
 async def test_llm_failures_mid_run_are_recorded_and_do_not_abort(tmp_path):

@@ -21,6 +21,7 @@ It is **not** designed to be exposed to a network or shared by several users. Th
 - Keys are sent to their own service in request headers, never in URLs, so they do not appear in cached request keys or logs.
 - An error message from an LLM provider is shortened before it is logged, and anything in it that looks like a key or a token is masked.
 - `.env.example` contains placeholders only.
+- The web page lets you choose the provider and model for a session. It shows whether each provider's key is configured and nothing else about it, and it has no field for a key. The server checks the choice itself: a provider without a configured key is refused, and a model name may contain only the characters model names use, because it is sent to the provider and printed in reports. The MCP tools do not take a model, so an assistant cannot move a session to a costlier one.
 
 ### A `.env` file you did not write
 

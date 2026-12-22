@@ -75,13 +75,7 @@ async function api(path, options) {
 async function loadConfig() {
   const config = (state.config = await api("/api/config"));
   $("version").textContent = config.version;
-  const status = $("llm-status");
-  if (config.llm_enabled) {
-    status.textContent = `LLM: ${config.llm_provider} / ${config.llm_model}`;
-  } else {
-    status.textContent = "No LLM key set: search-only mode (keyword relevance, no summaries)";
-    status.classList.add("warn");
-  }
+  setUpModelChoice(config);
   $("years-back").value = config.default_years_back;
   $("max-results").max = config.max_search_results;
   $("max-results").value = config.max_search_results;
@@ -98,6 +92,112 @@ async function loadConfig() {
     $("source-options").append(el("label", { class: provider.available ? "check" : "check disabled" }, [box, label]));
   }
   updateWindowHint();
+}
+
+// --- the AI model for a session ------------------------------------------------------------
+// The page only ever learns whether a key is configured, never the key. The server
+// checks the choice again: a provider without a key is refused there too.
+
+const OTHER_MODEL = "other";
+const NO_LLM = "none";
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,99}$/;
+const SAVED_CHOICE = "papertrail.llm-choice";
+const NOTE_NO_LLM =
+  "Free. Papers are found, de-duplicated, verified and ranked by keyword overlap. " +
+  "No summaries and no written overview.";
+const NOTE_OTHER_MODEL =
+  "Any model your key can use. PaperTrail has not been tested with it. " +
+  "A name the provider does not know stops the session with a message.";
+
+function llmOption(provider) {
+  return (state.config.llm_options || []).find((option) => option.provider === provider) || null;
+}
+
+function savedChoice() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED_CHOICE) || "null");
+    if (saved && typeof saved.provider === "string") return saved;
+  } catch (_) { /* no stored choice, or storage is unavailable */ }
+  return null;
+}
+
+function setUpModelChoice(config) {
+  const options = config.llm_options || [];
+  $("llm-keys").replaceChildren(...options.map((option) =>
+    el("span", {
+      class: option.key_configured ? "chip ok" : "chip",
+      text: option.key_configured ? `${option.label} key found` : `${option.label}: no key`,
+    })));
+  const providers = options.map((option) =>
+    el("option", {
+      value: option.provider,
+      disabled: !option.key_configured,
+      text: option.key_configured
+        ? option.label
+        : `${option.label} (add ${option.provider.toUpperCase()}_API_KEY to .env)`,
+    }));
+  providers.push(el("option", { value: NO_LLM, text: "None: search only (free)" }));
+  $("llm-provider").replaceChildren(...providers);
+
+  const usable = (provider) => provider === NO_LLM || Boolean((llmOption(provider) || {}).key_configured);
+  const saved = savedChoice();
+  const provider = saved && usable(saved.provider) ? saved.provider : config.llm_provider;
+  $("llm-provider").value = usable(provider) ? provider : NO_LLM;
+  fillModels(saved && saved.provider === $("llm-provider").value ? saved.model : null);
+  $("llm-provider").addEventListener("change", () => { fillModels(null); rememberChoice(); });
+  $("llm-model").addEventListener("change", () => { showModelChoice(); rememberChoice(); });
+  $("llm-model-custom").addEventListener("input", () => { showModelChoice(); rememberChoice(); });
+}
+
+function fillModels(preferred) {
+  const option = llmOption($("llm-provider").value);
+  const select = $("llm-model");
+  if (!option) {
+    select.replaceChildren(el("option", { value: "", text: "No AI model" }));
+    select.disabled = true;
+  } else {
+    select.disabled = false;
+    select.replaceChildren(
+      ...option.suggested.map((model) =>
+        el("option", { value: model.id, text: model.id === option.model ? `${model.id} (your default)` : model.id })),
+      el("option", { value: OTHER_MODEL, text: "Another model…" }),
+    );
+    const wanted = preferred || option.model;
+    if (option.suggested.some((model) => model.id === wanted)) {
+      select.value = wanted;
+    } else {
+      select.value = OTHER_MODEL;
+      $("llm-model-custom").value = wanted;
+    }
+  }
+  showModelChoice();
+}
+
+function chosenModel() {
+  if ($("llm-provider").value === NO_LLM) return null;
+  return $("llm-model").value === OTHER_MODEL ? $("llm-model-custom").value.trim() : $("llm-model").value;
+}
+
+function showModelChoice() {
+  const provider = $("llm-provider").value;
+  const option = llmOption(provider);
+  const other = Boolean(option) && $("llm-model").value === OTHER_MODEL;
+  $("llm-model-custom").hidden = !other;
+  const known = option ? option.suggested.find((model) => model.id === $("llm-model").value) : null;
+  $("llm-hint").textContent = !option ? NOTE_NO_LLM : other ? NOTE_OTHER_MODEL : known ? known.note : "";
+
+  const status = $("llm-status");
+  const anyKey = (state.config.llm_options || []).some((o) => o.key_configured);
+  status.classList.toggle("warn", !anyKey);
+  if (!anyKey) status.textContent = "No AI key set: search-only mode (keyword relevance, no summaries)";
+  else if (!option) status.textContent = "This session: search only, no AI model";
+  else status.textContent = `This session: ${option.label} / ${chosenModel() || "…"}`;
+}
+
+function rememberChoice() {
+  try {
+    localStorage.setItem(SAVED_CHOICE, JSON.stringify({ provider: $("llm-provider").value, model: chosenModel() }));
+  } catch (_) { /* the choice simply is not remembered */ }
 }
 
 function updateWindowHint() {
@@ -129,6 +229,10 @@ function readForm() {
   if (yearFrom !== null && yearTo !== null && yearFrom > yearTo) {
     throw new Error("“From year” must not be after “To year”.");
   }
+  const llmModel = chosenModel();
+  if ($("llm-provider").value !== NO_LLM && !MODEL_NAME.test(llmModel || "")) {
+    throw new Error("Please enter the model name: letters, digits, dots, dashes, colons or slashes.");
+  }
   return {
     topic,
     question: $("question").value.trim() || null,
@@ -145,6 +249,8 @@ function readForm() {
     min_citations: number("min-citations"),
     include_foundational: $("foundational").checked,
     use_cache: $("use-cache").checked,
+    llm_provider: $("llm-provider").value,
+    llm_model: llmModel,
   };
 }
 

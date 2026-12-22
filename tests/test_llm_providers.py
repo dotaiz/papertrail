@@ -92,7 +92,7 @@ async def test_openai_structured_call():
     [
         (openai.AuthenticationError("bad key", response=sdk_response(401), body=None), "auth"),
         (openai.PermissionDeniedError("no", response=sdk_response(403), body=None), "auth"),
-        (openai.NotFoundError("no model", response=sdk_response(404), body=None), "api"),
+        (openai.NotFoundError("no model", response=sdk_response(404), body=None), "model"),
         (openai.RateLimitError("slow down", response=sdk_response(429), body=None), "rate_limited"),
         (openai.InternalServerError("boom", response=sdk_response(500), body=None), "api"),
         (
@@ -267,7 +267,7 @@ async def test_the_providers_own_explanation_goes_to_the_log_not_the_message(cap
     [
         (anthropic.AuthenticationError("bad key", response=sdk_response(401), body=None), "auth"),
         (anthropic.RateLimitError("slow", response=sdk_response(429), body=None), "rate_limited"),
-        (anthropic.NotFoundError("model", response=sdk_response(404), body=None), "api"),
+        (anthropic.NotFoundError("model", response=sdk_response(404), body=None), "model"),
         (anthropic.InternalServerError("boom", response=sdk_response(500), body=None), "api"),
         (
             anthropic.APITimeoutError(

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from papertrail.core.config import OWN_VARIABLES, load_settings
+from papertrail.core.config import OWN_VARIABLES, Settings, load_settings
 from papertrail.core.errors import ConfigError
 from papertrail.models.research import MAX_RESULTS_HARD_CAP, ResearchRequest
 from tests.conftest import FROZEN_YEAR
@@ -216,3 +216,61 @@ def test_the_contact_address_must_be_a_plain_address(clean_env, address):
         load_settings(env_file=None)
     clean_env.setenv("CONTACT_EMAIL", "  first.last+papers@lab.example.org ")
     assert load_settings(env_file=None).contact_email == "first.last+papers@lab.example.org"
+
+
+# --- choosing the LLM for one session -------------------------------------------------------
+
+
+def both_keys(**kwargs) -> Settings:
+    defaults = {"llm_provider": "anthropic", "anthropic_api_key": "sk-ant-secret"}
+    return Settings(**(defaults | kwargs))
+
+
+def test_a_session_can_use_another_model_or_none_at_all():
+    settings = both_keys(openai_api_key="sk-openai-secret")
+    assert settings.with_llm(None, None) is settings
+
+    other_model = settings.with_llm(None, "claude-haiku-5-5")
+    assert (other_model.llm_provider, other_model.llm_model) == ("anthropic", "claude-haiku-5-5")
+    other_provider = settings.with_llm("openai", None)
+    assert (other_provider.llm_provider, other_provider.llm_model) == ("openai", "gpt-5.4-mini")
+    assert settings.with_llm("openai", "my-model").llm_model == "my-model"
+    assert not settings.with_llm("none", "ignored").llm_enabled
+    assert settings.llm_model == "claude-opus-5-5"  # the configured choice is untouched
+
+
+def test_a_provider_without_a_key_cannot_be_chosen():
+    with pytest.raises(ConfigError, match="OPENAI_API_KEY is not set"):
+        both_keys().with_llm("openai", None)
+    with pytest.raises(ConfigError, match="no LLM key is configured"):
+        Settings(llm_provider="none").with_llm(None, "claude-haiku-5-5")
+    with pytest.raises(ConfigError, match="not a valid model name"):
+        both_keys().with_llm(None, "claude haiku; rm -rf")
+
+
+def test_the_choices_offered_say_which_key_is_present_and_never_show_one():
+    settings = both_keys(anthropic_model="my-own-model")
+    anthropic, openai = settings.llm_options()
+    assert (anthropic["provider"], anthropic["key_configured"]) == ("anthropic", True)
+    assert (openai["provider"], openai["key_configured"]) == ("openai", False)
+    assert anthropic["model"] == "my-own-model"
+    assert anthropic["suggested"][0]["id"] == "my-own-model"  # the configured model is offered
+    assert "claude-haiku-5-5" in [m["id"] for m in anthropic["suggested"]]
+    assert [m["id"] for m in openai["suggested"]] == ["gpt-5.4-mini"]
+    assert "sk-ant-secret" not in str(settings.public_summary())
+
+
+@pytest.mark.parametrize(
+    "name", ["claude haiku", "x" * 101, "-leading-dash", "model\nname", "a<b>", "[link](x)"]
+)
+def test_a_model_name_is_held_to_the_characters_model_names_use(name):
+    with pytest.raises(ValidationError):
+        ResearchRequest(topic="valid topic", llm_model=name)
+
+
+def test_model_names_in_use_are_accepted_and_a_blank_one_means_no_choice():
+    for name in ("claude-opus-5-5", "gpt-5.4-mini", "ft:gpt-5.4-mini:org/name", "us.anthropic.x"):
+        assert ResearchRequest(topic="valid topic", llm_model=f" {name} ").llm_model == name
+    assert ResearchRequest(topic="valid topic", llm_model="  ").llm_model is None
+    with pytest.raises(ValidationError):
+        ResearchRequest(topic="valid topic", llm_provider="mistral")

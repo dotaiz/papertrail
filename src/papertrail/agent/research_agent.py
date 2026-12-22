@@ -65,6 +65,7 @@ MAX_SCORED_CANDIDATES = 100
 NOTICES_SHOWN = 3  # titles of dropped correction and retraction notices named in the record
 # LLM failures that will not get better by trying the next batch.
 FATAL_LLM_KINDS = {"auth"}
+LLMFactory = Callable[[Settings, Cache | None], LLMProvider | None]
 
 
 def new_session_id() -> str:
@@ -81,6 +82,7 @@ class ResearchAgent:
         llm: LLMProvider | None = None,
         providers: Mapping[str, AcademicProvider] | None = None,
         store: SessionStore | None = None,
+        llm_factory: LLMFactory = build_llm,
     ) -> None:
         self.settings = settings
         self._owns_http = http is None
@@ -88,7 +90,9 @@ class ResearchAgent:
         if self.cache is None and http is None:
             self.cache = Cache(settings.data_dir / "cache.sqlite", settings.cache_ttl_hours * 3600)
         self.http = http or HttpClient(timeout=settings.http_timeout_seconds, cache=self.cache)
-        self.llm = llm if llm is not None else build_llm(settings, self.cache)
+        self.llm = llm if llm is not None else llm_factory(settings, self.cache)
+        self._llm_factory = llm_factory
+        self._chosen_llms: dict[tuple[str, str | None], LLMProvider] = {}
         self.providers = (
             dict(providers) if providers is not None else build_providers(settings, self.http)
         )
@@ -97,8 +101,29 @@ class ResearchAgent:
     async def aclose(self) -> None:
         if self._owns_http:
             await self.http.aclose()
-        if self.llm is not None:
-            await self.llm.aclose()
+        for llm in (self.llm, *self._chosen_llms.values()):
+            if llm is not None:
+                await llm.aclose()
+
+    def llm_for(self, request: ResearchRequest) -> LLMProvider | None:
+        """The LLM for one session: the configured one unless the request names another.
+
+        Raises ConfigError when the request names a provider whose key is not configured.
+        """
+        if request.llm_provider is None and request.llm_model is None:
+            return self.llm
+        settings = self.settings.with_llm(request.llm_provider, request.llm_model)
+        if not settings.llm_enabled:
+            return None
+        choice = (settings.llm_provider, settings.llm_model)
+        if self.llm is not None and (self.llm.name, self.llm.model) == choice:
+            return self.llm
+        if choice not in self._chosen_llms:
+            llm = self._llm_factory(settings, self.cache)
+            if llm is None:
+                return None
+            self._chosen_llms[choice] = llm
+        return self._chosen_llms[choice]
 
     async def run(
         self, request: ResearchRequest, on_progress: ProgressCallback | None = None
@@ -112,7 +137,7 @@ class ResearchAgent:
 
         if request.max_results > self.settings.max_search_results:
             request = request.model_copy(update={"max_results": self.settings.max_search_results})
-        llm = self.llm
+        llm = self.llm_for(request)
         calls_before = llm.calls_made if llm else 0
         hits_before = llm.cache_hits if llm else 0
         tokens_before = (llm.input_tokens, llm.output_tokens) if llm else (0, 0)
@@ -357,6 +382,8 @@ class ResearchAgent:
         try:
             return await understand_topic(llm, request, descriptions), llm
         except LLMError as exc:
+            if exc.kind == "model":
+                raise  # a model that does not exist: say so now, not after a full search
             if exc.kind in FATAL_LLM_KINDS:
                 limitations.append(f"The LLM could not be used: {exc.message}")
                 return heuristic_analysis(request), None

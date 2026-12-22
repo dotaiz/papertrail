@@ -59,9 +59,9 @@ class AnthropicProvider(LLMProvider):
             raise LLMError("auth", "The Anthropic key is not allowed to use this model.") from exc
         except anthropic.NotFoundError as exc:
             raise LLMError(
-                "api",
-                f"Anthropic model {self.model!r} was not found. Set ANTHROPIC_MODEL to a "
-                "model your key can use.",
+                "model",
+                f"Anthropic model {self.model!r} was not found. Choose another model: on the "
+                "page, with --model, or with ANTHROPIC_MODEL in .env.",
             ) from exc
         except anthropic.RateLimitError as exc:
             raise LLMError("rate_limited", "Anthropic rate limit reached.") from exc
