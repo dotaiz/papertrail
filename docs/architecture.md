@@ -17,7 +17,7 @@ PaperTrail is one agent that runs a fixed sequence of skills. The web interface,
 | Agent | `agent/research_agent.py` | Order the skills, pass data between them, collect limitations, save the session. |
 | Skills | `skills/` | One task each (see below). |
 | Providers | `providers/academic/`, `providers/llm/` | Talk to one external service and normalise its answers. |
-| Core | `core/` | Configuration, HTTP client, cache, session store, text safety, host allowlist, errors. |
+| Core | `core/` | Configuration, HTTP client, cache, session store, private files, text safety, host allowlist, errors. |
 | Models | `models/` | Pydantic models shared by everything above. |
 
 Dependencies point downward only: skills do not know about the interfaces, and providers do not know about skills.
@@ -43,11 +43,16 @@ Dependencies point downward only: skills do not know about the interfaces, and p
 
 ### Search
 
-Each source runs its queries one after another (to respect its rate limit) while the sources run in parallel with each other. A source is skipped, with a recorded reason, when it is disabled, needs a key that is not set, or (for specialised sources such as Europe PMC) the topic analysis judged it outside the subject area. General sources are always searched. If a source answers with a rate-limit response (after the HTTP client's own bounded retries), PaperTrail stops sending it queries for the rest of the session. Any other failure is recorded against that query and the next query is tried.
+Each source runs its queries one after another (to respect its rate limit) while the sources run in parallel with each other. A source is skipped, with a recorded reason, when it is disabled, needs a key that is not set, or (for the subject-specific sources, arXiv and Europe PMC) the topic analysis judged the topic clearly outside what it covers. The model makes that call from a one-line description of each source's coverage, not from its name. OpenAlex, Crossref and Semantic Scholar index every field and are never skipped for this reason, and an explicit `--sources` overrides the analysis. If a source answers with a rate-limit response (after the HTTP client's own bounded retries), PaperTrail stops sending it queries for the rest of the session. Any other failure is recorded against that query and the next query is tried.
 
 ### De-duplication
 
-Records are grouped with a union-find over shared identifiers: DOI, arXiv ID (including arXiv DOIs), PubMed ID, PMC ID and OpenAlex ID. Titles are a fallback with deliberate caution: long normalised titles match on their own, medium-length titles also need the same first author, and short generic titles ("Editorial") never match by title. When a preprint and a published version fall into one group, the published record becomes the main one and both are kept under `versions`.
+There are two steps.
+
+1. **The same record from several sources.** Records that share an identifier (DOI, arXiv ID including arXiv DOIs, PubMed ID, PMC ID or OpenAlex ID) are grouped with a union-find and merged into one record, with gaps filled from the others.
+2. **Versions of one work**, typically a preprint and its published article. Two entries are joined when their titles match, or when a preprint record names the other's DOI as its published version, and in both cases only if the first author of one is among the authors of the other. A title never joins two records on its own, and titles too short to be distinctive ("Editorial") are not compared at all.
+
+A joined entry shows the published record's own title, authors, venue and DOI. It lists both records under `versions` with the way each was matched, and it marks what it borrows from the other version: an abstract, when the published record has none, and an open-access link. The price of this caution is that one work can appear twice when its sources write the author names too differently to compare.
 
 ### Relevance scoring
 
@@ -72,20 +77,22 @@ Because this runs on the whole scored pool before selection, a minimum-impact fi
 | No DOI, one source | Nothing to check against | `unverified` |
 | Registry unreachable | Not checked | `unverified`, and the outage is listed in the report's limitations |
 
-Retraction and correction notices found in Crossref are copied onto the paper.
+Retraction and correction notices found in Crossref are copied onto the paper. A paper whose DOI ends in `conflict` loses its impact level, because citation data was looked up under that DOI and may describe another work.
 
 ### Synthesis and gap analysis
 
-The model receives a digest of each selected paper (ID, year, type, score, and the summary or an abstract excerpt) and returns structured sections. `CitationChecker` then converts `P`-IDs to reference numbers, drops unknown IDs, drops themes, reading-list entries and year entries that are left pointing at no retrieved paper, and relabels as *inferred* any statement that claimed to be *reported* but lost all its citations. What was removed or relabelled is noted in the report. Gap analysis runs in parallel with synthesis; every gap and future direction is forced to *inferred*.
+The model receives a digest of each selected paper (ID, year, type, score, and the summary or an abstract excerpt) and returns structured sections. `CitationChecker` then converts `P`-IDs to reference numbers, drops unknown IDs, drops themes, reading-list entries and year entries that are left pointing at no retrieved paper, and relabels as *inferred* any statement that claimed to be *reported* but lost all its citations. What was removed or relabelled is noted in the report. A citation written inside a sentence stays where the model put it, renumbered; the report then lists after a statement only the papers its text does not already name. Gap analysis runs in parallel with synthesis; every gap and future direction is forced to *inferred*.
 
 With no LLM, or fewer than two papers, the synthesis contains only counts by year and a note explaining why.
 
 ## Shared services
 
-- **HTTP client** (`core/http.py`): one `httpx.AsyncClient` for all academic traffic. Enforces the allowlist and HTTPS, a minimum interval per host, a timeout, up to three attempts with backoff, a cap on server-requested waits, no redirects, and optional caching of successful responses.
-- **Cache** (`core/cache.py`): a single SQLite file under the data directory, with expiry. Used for API responses and LLM responses (keyed by provider, model, prompt and schema).
-- **Session store** (`core/store.py`): one JSON file per session under `<data dir>/sessions`.
-- **LLM interface** (`providers/llm/base.py`): `complete(system, user, schema)` returns a validated Pydantic object. Handles caching, a concurrency limit, call counting and a single retry for invalid output. Provider subclasses translate SDK errors into `LLMError` kinds.
+- **Configuration** (`core/config.py`): settings come from the process environment first and from `.env` second. Only PaperTrail's own variables are read from the file, nothing is exported to the process, and values are not interpolated.
+- **HTTP client** (`core/http.py`): one `httpx.AsyncClient` for all academic traffic. Enforces the allowlist and HTTPS, a minimum interval per host, a timeout, up to three attempts with backoff, a cap on server-requested waits and no redirects. A body is read as a stream and abandoned past 30 MiB (counted after decompression), and each request has an overall time limit of four times the timeout. `get_parsed` takes the parser as an argument, so that only a response that parses is cached.
+- **Cache** (`core/cache.py`): a single SQLite file under the data directory, with expiry. Used for API responses and LLM responses (keyed by provider, model, prompt and schema). Expired rows are deleted when the cache is opened and again every 200 writes. The random delimiter name in a prompt is left out of the key, so an identical request finds its earlier answer; a session that reuses answers says how many.
+- **Session store** (`core/store.py`): one JSON file per session under `<data dir>/sessions`. A file is returned only if the ID inside it is the one requested.
+- **Private files** (`core/files.py`): the data directory is created for the owner only (0700) and the cache and session files are written 0600. A directory that already exists is left as it is.
+- **LLM interface** (`providers/llm/base.py`): `complete(system, user, schema)` returns a validated Pydantic object. Handles caching, a concurrency limit, call counting and a single retry for invalid output. Provider subclasses translate SDK errors into `LLMError` kinds; anything else raised while an answer is read counts as invalid output.
 
 ## Web interface
 
@@ -100,7 +107,7 @@ With no LLM, or fewer than two papers, the synthesis contains only counts by yea
 | `GET /api/sessions`, `GET`/`DELETE /api/sessions/{id}` | Saved sessions |
 | `GET /api/sessions/{id}/export?format=` | Markdown, CSV, JSON or BibTeX download |
 
-Every request passes one guard first. The `Host` header must name this computer (`127.0.0.1`, `localhost` or `::1`), and a request whose `Origin` is not the page's own, or that the browser marks as cross-site, is refused with 403. The page has no login, so this is what keeps other websites in the same browser from using it. Binding to a network address with `--host` drops the `Host` check only.
+Every request passes one guard first. The `Host` header must name this computer (`127.0.0.1`, `localhost` or `::1`), and a request whose `Origin` is not the page's own, or whose `Sec-Fetch-Site` header says it came from anywhere but the page itself, is refused with 403. A `POST` to the API must be declared as `application/json` (415 otherwise). The page has no login, so this is what keeps other websites in the same browser from using it. Binding to a network address with `--host` drops the `Host` check only. FastAPI's generated OpenAPI and documentation pages are switched off.
 
 The page is plain HTML, CSS and JavaScript with no framework and no build step. A link of the form `/#session=<id>&tab=synthesis` reopens a saved session.
 

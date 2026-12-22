@@ -6,54 +6,89 @@ PaperTrail separates three kinds of evidence. This page records which applies to
 - **Mocked**: exercised by automated tests against synthetic responses or a stubbed client. Shows that PaperTrail's logic handles those responses; does not show that the real service behaves that way.
 - **Not validated**: written from documentation and not run against the service.
 
+Where a live run was made on an earlier build of the same day and not repeated on the final code, the entry says so.
+
 ## External services
 
 | Integration | Live | Mocked tests | Notes |
 |---|---|---|---|
-| OpenAlex search | Yes | Yes | Keyless. Also used live for the older-works search. |
+| OpenAlex search | Yes | Yes | With and without a key. Also used live for the older-works search. |
 | Crossref search and DOI batch lookup | Yes | Yes | |
 | arXiv search | Yes | Yes | |
 | Europe PMC search | Yes | Yes | |
-| DataCite DOI lookup | Yes | Yes | Verified arXiv DOIs during live sessions. |
-| doi.org handle lookup | Yes | Yes | Live test confirms an unregistered DOI is reported as a conflict. |
+| DataCite DOI lookup | Yes | Yes | An arXiv DOI was found there when each verification route was called directly with one DOI. |
+| doi.org handle lookup | Yes | Yes | A DOI registered outside Crossref and DataCite came back as partially verified, and an unregistered DOI as a conflict. |
 | Semantic Scholar search | **No** | Yes | Keyless requests returned HTTP 429 on every attempt; no key was available. Response parsing follows the public API documentation. |
-| OpenAI (`gpt-5.4-mini`, Responses API structured output) | Yes | Yes (stubbed client) | Full sessions run end to end. |
-| Anthropic (`claude-opus-5-5`, structured output, refusal fallback) | Yes | Yes (stubbed client) | One full 5-paper session ran end to end (9 calls: topic analysis, scoring, summaries, synthesis, gap analysis), and the API accepted the refusal-fallback option. No refusal occurred, so the fallback itself has not been seen in action. |
-| OpenAlex with an API key | Yes | Yes | |
-| OpenAlex impact data: citation percentile and field-weighted impact on works, by-DOI batch lookup, venue citation rate from `/sources` | Yes | Yes | Live sessions looked up about 50 to 100 candidates each. The mocked tests route OpenAlex by path and filter, so a by-DOI lookup cannot be satisfied by search results. |
+| OpenAI (`gpt-5.4-mini`, Responses API structured output) | Yes | Yes (stubbed client) | `papertrail check` and one 8-paper session on the final code (11 calls). A 50-paper request ran on an earlier build. |
+| Anthropic (`claude-opus-5-5`, structured output, refusal fallback) | Yes | Yes (stubbed client) | `papertrail check` and one 15-paper session on the final code (13 calls; it is the sample report). A 50-paper session ran on an earlier build. The API accepted the refusal-fallback option. No refusal occurred, so the fallback itself has not been seen in action. |
+| Other Claude models | Partly | No | `papertrail check` passed with `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-sonnet-5-5` and `claude-haiku-5-5`. Only `claude-haiku-5-5` also ran full sessions (5 papers, from the command line and through the web page). |
+| OpenAlex impact data: citation percentile and field-weighted impact on works, by-DOI batch lookup, venue citation rate from `/sources` | Yes | Yes | The mocked tests route OpenAlex by path and filter, so a by-DOI lookup cannot be satisfied by search results. |
 | OpenAlex allowance used up (HTTP 429 with a long `Retry-After`) | **No** | Yes | Simulated only. The real allowance was never exhausted during testing. |
-| Crossref with a contact address (`mailto`) | Yes | Yes | |
+| Crossref with a contact address | Yes | Yes | The address goes in the `User-Agent` header. A live response carried `x-api-pool: polite-array` with the address and `public-array` without it. |
 
 ## End-to-end workflows
 
+On the final code unless the entry says otherwise.
+
 | Workflow | Evidence |
 |---|---|
-| Command line, full session with Anthropic | Live. One 5-paper session, three 10 to 15-paper sessions of about two and a half minutes each, and one 50-paper session of about five minutes. |
-| Impact signals and the minimum-impact filter | Live, on two topics. Clinical question answering with retrieval-augmented generation: 15 papers came back as 1 exceptional, 3 high, 5 moderate, 1 limited and 5 too early to tell, and the levels matched what the citation counts and venues suggest on inspection. Perovskite solar cell stability: 50 papers came back as 5 exceptional, 21 high, 16 moderate, 5 limited and 3 too early; venue citation rates run higher in that field, so "high" is easier to reach there. An earlier build, run with `--min-impact high` on the first topic, returned 10 papers that were all high or exceptional and counted the relevant papers it left out; that filtered run has not been repeated since the candidate selection changed. The thresholds have not been tuned per field. |
-| Only an LLM key set (no OpenAlex key, no contact address) | Live. A default-size session (50 papers, 2 years) with Anthropic: 978 records from four sources, 681 unique works, 116 assessed, 50 selected, 48 DOIs verified, impact present on all 50, 25 LLM calls, just under five minutes. It used $0.0072 of OpenAlex's $0.10 daily keyless allowance, which works out at about 13 such sessions a day. |
-| Web interface: impact chip, "Where to start" list, impact details | A saved live session was opened in headless Chrome and inspected. The new filter fields were exercised through the API by the automated tests, not by submitting the form in a browser. |
-| Command line, full session with OpenAI | Live. Several sessions of 8 to 12 papers: about 250 records retrieved from four sources, de-duplicated, scored, verified, summarised, synthesised and exported to all four formats. |
-| Command line, search-only mode (no LLM) | Live. |
-| Web interface, default settings (2 years, 50 papers) | Live, driven through the real page in headless Chrome: the form was filled in and submitted, progress arrived over the event stream, and all four result tabs rendered. 746 records retrieved from OpenAlex, Crossref and arXiv (Europe PMC was skipped as off-topic for a software-engineering question), 561 unique works, 116 scored, 50 selected; 45 verified and 5 unverified for lack of a DOI; 49 abstracts summarised; full synthesis; 25 LLM calls with no failures, refusals or truncation; about 3 minutes. The browser console showed no script errors. |
-| Web interface: configuration endpoint, validation errors, saved sessions, exports, narrow-screen layout | Live against a locally running server; pages inspected in headless Chrome. |
-| MCP server over stdio: handshake, tool listing, `search_papers` | Live with the official MCP Python client. `research_topic` shares the agent code path but was not called through MCP. |
-| `papertrail check` | Live. |
-| `examples/run_research.py` | Live, in search-only mode. |
+| Command line, full session with Anthropic | Live. 15 papers in about three minutes: 315 records from four sources, 237 unique works, 70 assessed, 15 selected, 14 verified and 1 partially verified, 15 abstracts summarised, 13 LLM calls. The report is [`examples/sample-report.md`](../examples/sample-report.md). |
+| Command line, full session with OpenAI | Live. 8 papers in 70 seconds: 164 records, 119 unique works, 52 assessed, 8 verified, 11 LLM calls. |
+| Command line, search-only mode (no LLM) | Live. 50 papers in 23 seconds: 407 records from four sources, 379 unique works, 107 assessed, 49 verified and 1 partially verified. |
+| A repeated session reuses its LLM answers | Live. The same 5-paper request was run twice against one data folder: 10 LLM calls and 75 seconds the first time, no calls and 1 second the second, with the same papers, scores and overview and a note in the report saying that 10 answers were reused. |
+| Web interface | Live, driven through the real page in headless Chrome. A saved 15-paper session was opened and its four tabs rendered; the 167 citations inside statements were buttons, and clicking one moved to that paper. All four exports were downloaded by clicking their links. A new 5-paper session was started from the form, 15 progress messages arrived over the event stream, and it finished in 67 seconds. That session was then deleted from the page. The browser reported no script errors. |
+| Web interface against other websites | Live in the same browser. A page served from another site, and one from another port of the same host, could not read the session list, start a session (by `fetch` or by submitting a form), delete a session or load the API as a script: every attempt was answered with 403 or blocked by the browser. A request that reached the server under another host name, as in DNS rebinding, was answered with 403. |
+| Web interface at the default size (2 years, 50 papers) | Live on an earlier build: 746 records, 561 unique works, 116 assessed, 50 selected, 25 LLM calls, about 3 minutes. Not repeated on the final code. |
+| MCP server over stdio | Live with the official MCP Python client: handshake, tool listing (the read-only and not-read-only labels were read as sent on the wire), `search_papers`, and `research_topic` in search-only mode, which returned a report and saved a session. `research_topic` with an LLM was not called through MCP; it runs the same code as the command line. |
+| Source selection by topic | Live with `gpt-5.4-mini`: Europe PMC was kept for a drug-discovery topic, arXiv was left out for a purely clinical one, and Europe PMC was left out for a software topic. |
+| Impact signals and the minimum-impact filter | Live on earlier builds, on two topics. Clinical question answering with retrieval-augmented generation: 15 papers came back as 1 exceptional, 3 high, 5 moderate, 1 limited and 5 too early to tell, and the levels matched what the citation counts and venues suggest on inspection. Perovskite solar cell stability: 50 papers came back as 5 exceptional, 21 high, 16 moderate, 5 limited and 3 too early. A run with `--min-impact high` returned 10 papers that were all high or exceptional. The thresholds have not been tuned per field. |
+| Only an LLM key set (no OpenAlex key, no contact address) | Live on an earlier build. A default-size session used $0.0072 of OpenAlex's $0.10 daily keyless allowance, which works out at about 13 such sessions a day. |
+| `papertrail check` | Live, with each LLM provider. |
+| `pytest -m live` | 7 tests against the real services: one search per academic source, DOI verification against the real registries, and one structured LLM call. 6 passed and 1 (Semantic Scholar) was skipped for lack of a key. |
+| `examples/run_research.py` | Live, in search-only mode, from a fresh clone. |
 
 ## Automated tests
 
-The default `pytest` run contains 213 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
+The default `pytest` run contains 380 tests and uses no network and no API keys. From a fresh clone it passes on Python 3.11, 3.12, 3.13 and 3.14 in Linux containers, together with `ruff check`, `ruff format --check` and `mypy --strict`, and it was developed on macOS. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
 
-Library versions used for all of the above: openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168, mcp 2.4. Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these.
+The GitHub Actions workflow in `.github/workflows/` runs those same commands. It has not run on GitHub yet, because the project had not been pushed when this page was written; the result above comes from running its steps locally in containers.
 
-`pytest -m live` runs 7 further tests against the real services: one search per academic source, DOI verification against the real registries, and one structured LLM call. On 22 December 2026, 6 passed and 1 (Semantic Scholar) was skipped for lack of a key; the LLM test passed with OpenAI and again with Anthropic.
+Library versions used for the live runs: openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168, mcp 2.4. Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these. The tests also pass with the oldest versions `pyproject.toml` allows for httpx (0.27), python-dotenv (1.0), fastapi (0.110) and pydantic (2.7).
+
+Installation was checked three ways in Linux containers: the Quick start commands from the README exactly as written, with no API key; an editable install with the development extras; and a regular (non-editable) install from a built wheel, which has to ship the web page's files.
+
+## Security review
+
+A second reviewer was given the code, without the author's conclusions, and asked to attack it. It found no way to run code and no leak of an API key, and reported the problems below. Each was reproduced with a script before it was fixed and checked again afterwards; the tests named here keep them fixed.
+
+| Finding | Status | Kept fixed by |
+|---|---|---|
+| A record with the title of a well-known paper was merged into it | Fixed | `test_a_copied_title_alone_does_not_attach_a_record_to_a_known_paper` |
+| A preprint could claim a published paper's DOI and inherit its standing | Fixed | `test_a_doi_stated_by_a_preprint_links_it_only_when_the_authors_agree` |
+| The text cleaner could be fooled by nested markup and invisible characters, and it removed real text between `<` and `>` | Fixed | `test_comparison_signs_are_text_not_markup`, `test_markup_is_removed_however_it_is_wrapped`, `test_characters_nobody_can_see_are_removed` |
+| A crafted DOI could change a request or a link | Fixed | `test_normalize_doi`, `test_a_doi_link_cannot_be_ended_from_inside_the_doi` |
+| Text from a paper could add links, images or HTML to the Markdown report | Fixed | `test_text_from_records_and_models_adds_nothing_to_the_markdown_report` |
+| A `.env` file could set a proxy or redirect an SDK | Fixed | `test_a_file_can_only_set_papertrails_own_variables` |
+| A malformed citation list could stall the server for seconds | Fixed | `test_a_malformed_citation_list_cannot_stall_the_session` |
+| A record could close a BibTeX field; some spreadsheet formulas got through | Fixed | `test_a_record_cannot_close_a_bibtex_field_or_add_one`, `test_csv_export_is_complete_and_safe_for_spreadsheets` |
+| Oddly shaped answers from a source or an LLM could raise unexpected errors | Fixed | `test_unexpected_record_shapes_do_not_sink_the_search`, `test_an_answer_the_sdk_cannot_read_is_malformed_output_not_a_crash` |
+| The MCP tools were both labelled read-only, and sessions could be started in parallel | Fixed | `test_the_server_says_which_tool_only_reads_and_which_spends_and_saves`, `test_only_one_research_session_runs_at_a_time` |
+| Data files were readable by other accounts, and expired cache rows stayed on disk | Fixed for folders PaperTrail creates; an existing folder keeps its permissions | `test_saved_sessions_are_readable_by_their_owner_only`, `test_expired_entries_are_deleted_not_only_ignored` |
+| A response could be of any size and take any time | Fixed | `test_reading_stops_at_the_size_limit_and_nothing_is_kept`, `test_a_server_that_never_finishes_is_given_up_on` |
+| A planted session file could be served under another ID | Fixed | `test_a_session_file_must_hold_the_session_it_is_named_after` |
+| A model that obeys text hidden in a paper can score that paper 100 and repeat its claims | **Open.** Reduced, not removed; described in [`SECURITY.md`](../SECURITY.md) | |
+| A record that copies both the title and an author of a real paper is joined to it as a version | **Open.** Described in `SECURITY.md` | |
 
 ## Not covered
 
-- Behaviour under sustained heavy use of the public API allowances.
-- More than one live session at the full 50 papers. The one that was run completed cleanly, but one run cannot show how often an LLM call fails or is cut off at that size.
+- Semantic Scholar against the live service.
+- Windows. Development was on macOS and the automated checks ran on Linux.
 - Browsers other than Chrome.
-- Windows (developed and run on macOS; CI runs on Linux).
+- The GitHub Actions workflow on GitHub itself.
+- OpenAlex's allowance actually running out, and Anthropic's refusal fallback actually being used.
+- A 50-paper session with an LLM on the final code. The last ones ran on earlier builds of the same day, and one or two runs cannot show how often an LLM call fails or is cut off at that size.
+- Behaviour under sustained heavy use of the public API allowances.
+- How much the written overview loses with a smaller model than the defaults.
 
 ## Reproducing
 

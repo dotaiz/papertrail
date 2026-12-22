@@ -44,10 +44,10 @@ General-purpose chatbots are quick at this and often wrong. They invent referenc
 1. **Asks two questions first:** how far back to look (default: the past 2 years) and how many papers you want (up to 50).
 2. **Understands the topic.** An LLM turns your topic into key concepts, synonyms, a scope statement and up to five search queries.
 3. **Searches official academic APIs** in parallel: OpenAlex, Crossref, arXiv and Europe PMC (which includes PubMed), plus Semantic Scholar if you provide a key.
-4. **Merges duplicates**, including a preprint and its published version, and keeps both records.
+4. **Merges duplicates.** Records that share a DOI or another identifier become one entry. A preprint and its published version are joined when the title and an author agree, and both are listed.
 5. **Scores relevance from 0 to 100** against your topic and question, with a four-part breakdown and a written reason for each paper.
 6. **Adds impact signals**: how well cited each paper and its venue are, shown beside the relevance score and never mixed into it, plus a short "Where to start" list of papers that are both a strong match and well regarded.
-7. **Verifies citations.** DOIs are looked up in Crossref or DataCite and the title, year and authors are compared with the registry record. Retractions are flagged.
+7. **Verifies citations.** DOIs are looked up in Crossref or DataCite and the title, year and first author are compared with the registry record. Retractions are flagged.
 8. **Summarises each abstract**: what was studied, key findings, method and stated limitations.
 9. **Writes a literature overview**: executive summary, themes, year-by-year evolution, methods, agreements and disagreements, limitations, possible research gaps and a reading order. Every statement cites papers from the list and is marked as reported, synthesized or inferred.
 10. **Exports** the session as Markdown, CSV, JSON and BibTeX, and saves it locally so you can reopen it.
@@ -109,6 +109,8 @@ All configuration comes from environment variables, usually through a local `.en
 | `OPENALEX_API_KEY` | | Optional; raises the OpenAlex daily allowance. |
 
 Only the key for the selected provider is required. If you name a provider and its key is missing, PaperTrail stops with a clear message instead of guessing. Keys are read from the environment, are never written to logs, reports or exports, and are never sent to the browser.
+
+A `.env` file can set the variables listed in `.env.example` and nothing else. Other variables in it, such as a proxy address, are ignored with a warning that names them, so a `.env` that came with a folder you downloaded cannot redirect your traffic. Set those in your shell instead. A variable set in your shell wins over the same one in `.env`.
 
 ## Using the web interface
 
@@ -225,7 +227,8 @@ What it cannot do:
 - **It is not a measure of correctness.** Heavily cited papers can be wrong, and retracted papers are often well cited.
 - **It lags.** With the default two-year window most papers are too new to have citations, so the venue does most of the work and many preprints read "too early to tell". An impact filter will remove those, including good ones.
 - **Venue rates are rough.** They differ between fields, and OpenAlex's venue records are imperfect, especially for conference proceedings.
-- **Versions are merged.** When a preprint and its published version are found together, the citation count shown is that of the more cited version; if that is not the version the percentile describes, the level is based on the plain count and says so.
+- **Versions share one entry.** When a preprint and its published version are joined, the citation count shown is that of the more cited version; if that is not the version the percentile describes, the level is based on the plain count and says so.
+- **It is withheld when the DOI does not check out.** Citation data is looked up by DOI. If verification finds that the registry describes a different work under a paper's DOI, no impact level is shown for that paper.
 - **It depends on OpenAlex.** Without OpenAlex (not among the sources, or its allowance used up) there is no percentile and no venue data. The level then rests only on the plain citation count another source reported, the explanation says so, and a paper with no count shows "no impact data".
 
 ## How PaperTrail avoids making things up
@@ -242,7 +245,7 @@ What it cannot do:
 
 ## Academic sources
 
-PaperTrail uses official public APIs only. It does not scrape websites or work around access restrictions, and it refuses to contact any host that is not on its built-in allowlist.
+PaperTrail uses official public APIs only. It does not scrape websites or work around access restrictions, and its requests for papers go only to the official API hosts on a built-in allowlist.
 
 | Source | Covers | Key needed | Status |
 |---|---|---|---|
@@ -255,11 +258,13 @@ PaperTrail uses official public APIs only. It does not scrape websites or work a
 
 Semantic Scholar is skipped unless `SEMANTIC_SCHOLAR_API_KEY` is set, because keyless requests were consistently rate limited during development.
 
+OpenAlex and Crossref are searched for every topic. arXiv and Europe PMC cover particular fields, so with an LLM configured PaperTrail leaves one out when the topic is clearly outside what it indexes (a purely clinical question on arXiv, a software question on Europe PMC). The search record says when that happened, and `--sources` lets you choose the sources yourself.
+
 **Running with no source keys at all.** Only an LLM key is needed for the full experience; OpenAlex, Crossref, arXiv and Europe PMC all work without one. The one thing to know is that keyless OpenAlex requests draw on a small daily allowance shared by everyone on the same network address: enough for roughly a dozen full sessions a day (a 50-paper session was measured at 7% of it; repeats within 24 hours come from the local cache and cost nothing). When it runs out, PaperTrail keeps going with the other three sources, says so in the report, and bases impact on plain citation counts where another source supplies one. A free OpenAlex key (`OPENALEX_API_KEY`) raises the allowance about tenfold.
 
 PaperTrail spaces its requests to respect each service's published limits (for example one request every three seconds for arXiv), retries a bounded number of times, and caches responses locally for 24 hours.
 
-## LLM providers
+## LLM providers and what a session costs
 
 Both providers sit behind one small interface and return schema-validated structured output.
 
@@ -268,9 +273,27 @@ Both providers sit behind one small interface and return schema-validated struct
 | OpenAI | `gpt-5.4-mini` | Tested live end to end |
 | Anthropic | `claude-opus-5-5` | Tested live end to end |
 
-With Anthropic, PaperTrail asks the API to retry a declined request on a fallback model (Anthropic's server-side fallback beta). Set `ANTHROPIC_REFUSAL_FALLBACK=false` to turn that off.
+The academic databases are free. The LLM is the only part that costs money: you pay your provider for the tokens a session uses. PaperTrail does not turn tokens into money, because prices change, but it shows the calls and tokens of every session in the search record. These sessions were measured on 22 December 2026, and the last column applies that day's list prices:
 
-A 12-paper session makes roughly 10 to 12 LLM calls and takes about a minute and a half; a 50-paper session makes about 25 calls and takes about three minutes. Most of the waiting is on the academic APIs, which PaperTrail queries slowly on purpose to respect their rate limits.
+| Session | Model | LLM calls | Tokens in / out | Time | Approx. cost |
+|---|---|---:|---:|---:|---:|
+| 50 papers, 2 years (the defaults) | `claude-opus-5-5` | 25 | 181,000 / 49,000 | 5 min | $1.70 |
+| 15 papers (the [sample report](examples/sample-report.md)) | `claude-opus-5-5` | 13 | 89,000 / 25,000 | 3 min | $0.86 |
+| 10 papers with `--min-impact high` | `claude-opus-5-5` | 17 | 104,000 / 30,000 | 4 min | $1.02 |
+| 50 asked for, 35 found | `gpt-5.4-mini` | 22 | 79,000 / 25,000 | 3 min | $0.17 |
+| 8 papers | `gpt-5.4-mini` | 11 | 29,000 / 10,000 | 1 min | $0.07 |
+| 5 papers | `claude-haiku-5-5` | 10 | 50,000 / 21,000 | 1 min | $0.02 |
+
+List prices used, per million tokens in and out: `claude-opus-5-5` $4 and $20, `gpt-5.4-mini` $0.75 and $4.50, `claude-haiku-5-5` $0.10 and $0.50. Check your provider's price page for today's figures.
+
+Things worth knowing before you choose:
+
+- **Cost follows the number of candidates assessed, not the number of papers you ask for.** PaperTrail assesses about three candidates for each paper wanted, with a floor of 36 (when that many were found) and a ceiling of 116, so a 5-paper session is not ten times cheaper than a 50-paper one. An impact or citation filter always assesses the full pool, which is why the filtered 10-paper session above cost more than the 15-paper one.
+- **To change the model**, set `ANTHROPIC_MODEL` or `OPENAI_MODEL` in `.env`. Any model with structured output should work, and `papertrail check` tells you with one small request whether your key can use it. On 22 December 2026 the check passed with `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-sonnet-5-5` and `claude-haiku-5-5`; of these only `claude-haiku-5-5` has also run a full session. A smaller model costs far less; how much the written overview loses with one has not been measured.
+- **Repeating a session is free for a day.** Answers are cached locally with the search results. Running the same request again within the cache lifetime (24 hours by default) asks the LLM nothing, and the report says how many answers were reused. `--no-cache` turns this off.
+- **Search-only mode costs nothing.** A 50-paper search-only session took 23 seconds.
+
+With Anthropic, PaperTrail asks the API to retry a declined request on a fallback model (Anthropic's server-side fallback beta). Set `ANTHROPIC_REFUSAL_FALLBACK=false` to turn that off.
 
 ## Exports
 
@@ -329,7 +352,12 @@ pip install -e ".[mcp]"
 papertrail mcp          # stdio transport
 ```
 
-It offers two read-only tools: `search_papers` (search and de-duplicate, no LLM) and `research_topic` (a full session, returned as a Markdown report; accepts an optional `min_impact`). PaperTrail itself does not connect to any external MCP server.
+It offers two tools:
+
+- `search_papers` searches and de-duplicates. It uses no LLM and changes nothing, and is labelled read-only.
+- `research_topic` runs a full session and returns the Markdown report (it accepts an optional `min_impact`). It spends LLM credit when a key is configured and saves the session on your computer, so it is labelled as not read-only and your assistant may ask before running it. One session runs at a time.
+
+Everything the tools return is text from external sources. The server tells the assistant to treat it as data, not as instructions. PaperTrail itself does not connect to any external MCP server.
 
 ## Development and testing
 
@@ -358,7 +386,7 @@ What has been validated against live services is listed in [`docs/validation.md`
 | `model '...' was not found` | Your key cannot use the default model. Set `OPENAI_MODEL` or `ANTHROPIC_MODEL` in `.env` to one it can. |
 | `... API error (HTTP 400)` | The LLM provider refused the request. Its explanation is in the terminal where PaperTrail is running, on a line that starts with `WARNING`. The usual cause is a model that your account cannot use with its current settings. |
 | `Port 8765 is already in use` | PaperTrail is probably still running in another terminal. Use that one, or start a second on another port: `papertrail serve --port 8766`. |
-| "No papers were found, because the academic sources could not be reached" | Check your internet connection. Behind a company proxy, set the usual `HTTPS_PROXY` variable. |
+| "No papers were found, because the academic sources could not be reached" | Check your internet connection. Behind a company proxy, set the usual `HTTPS_PROXY` variable in your shell before starting PaperTrail (`.env` only holds PaperTrail's own settings). |
 | Few or no papers | Widen the year range, lower the minimum relevance, or reword the topic. Without an LLM key, relevance is a keyword match, so the wording of the topic matters much more. |
 | "rate limit" beside a source in the search record | PaperTrail carried on without that source. Try again later; for OpenAlex, a free `OPENALEX_API_KEY` raises the limit. |
 | A session takes several minutes | That is normal for 50 papers. The progress list shows which stage it is on. |
@@ -369,9 +397,12 @@ What has been validated against live services is listed in [`docs/validation.md`
 ## Security
 
 - API keys come from environment variables only and are excluded from logs, reports, exports and browser responses.
-- Outbound requests go only to an allowlist of official API hosts, over HTTPS, without following redirects.
-- Titles, abstracts and metadata from external sources are treated as untrusted data. They are wrapped in randomly named delimiters before reaching the LLM, the LLM is told not to follow instructions inside them, and papers containing instruction-like text are flagged. Whatever the LLM returns, scores are clamped in code and citations are checked against the retrieved list.
+- A `.env` file can set PaperTrail's own settings and nothing else. It cannot set a proxy, a certificate file or the address a key is sent to.
+- Requests for papers go only to an allowlist of official API hosts, over HTTPS, without following redirects, with a limit on how large a response may be and how long it may take. LLM requests go through the official OpenAI and Anthropic SDKs.
+- Titles, abstracts and metadata from external sources are treated as untrusted data. They are wrapped in randomly named delimiters before reaching the LLM, the LLM is told not to follow instructions inside them, and papers containing instruction-like text are flagged. Whatever the LLM returns, scores are clamped in code and citations are checked against the retrieved list. This limits what an instruction hidden in a paper can do. It cannot stop a model from being swayed by one: see [`SECURITY.md`](SECURITY.md).
+- Reports and exports keep external text as text. In Markdown it cannot become a disguised link, an image or HTML; in CSV it cannot become a formula; in BibTeX it cannot become a command.
 - The web page renders external text as plain text and sets a strict Content Security Policy.
+- Saved sessions and the cache are readable only by your user account when PaperTrail creates its data folder (a folder that already exists keeps its permissions). They are not encrypted.
 - The web server binds to `127.0.0.1` and has no authentication. It is meant for one person on one machine.
 - Because there is no login, the server only answers requests addressed to this computer by name (`127.0.0.1` or `localhost`) and refuses requests sent by pages from any other website. That stops a site you happen to have open from starting sessions on your API key or reading your saved ones.
 
@@ -394,6 +425,8 @@ See [`SECURITY.md`](SECURITY.md) for the threat model and how to report a vulner
 - **Relevance scores are estimates** produced by an LLM (or by keyword overlap without one). Two runs can differ slightly.
 - **Verification confirms that a record exists and matches**, not that the paper's findings are correct.
 - **Research gaps are hypotheses** drawn from a small sample.
+- **A paper can try to steer the model.** Text in a title or abstract that addresses the LLM is treated as data and flagged when it is recognised, but a model can still be swayed by it into scoring that paper too high or repeating its claims. Bibliographic data, links and verification never pass through the model.
+- **The same work can appear twice** when its sources write the author names too differently to compare, for example one in Chinese characters and one romanised. PaperTrail prefers that to merging two different papers.
 - **Citation counts** come from one source per paper and differ between sources.
 - **Impact levels** rest on citation and venue data, which lag behind publication and say nothing about correctness.
 - **Older background works** are found through OpenAlex only, by citation count.
