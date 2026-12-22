@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
+import string
+import subprocess
+from pathlib import Path
 
 import httpx
 import pytest
@@ -12,6 +17,7 @@ from papertrail import cli
 from papertrail.agent.research_agent import ResearchAgent
 from papertrail.core.config import Settings
 from papertrail.core.store import SessionStore
+from papertrail.core.text import doi_url, normalize_doi
 from papertrail.models.research import PeerReviewFilter
 from papertrail.ui.app import create_app
 from tests.conftest import FROZEN_YEAR, LOCAL, FakeLLM, make_http
@@ -218,6 +224,32 @@ def test_page_and_static_assets_are_served_with_security_headers(client):
     assert client.get("/static/style.css").status_code == 200
     assert client.get("/static/favicon.svg").headers["content-type"].startswith("image/svg")
     assert "<script>" not in page.text and "onclick=" not in page.text  # CSP-compatible
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, path
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to run the page's code")
+def test_the_page_builds_doi_links_exactly_as_the_reports_do():
+    """The page writes its own DOI links. They must be the links the reports contain: one
+    address at doi.org, whatever characters the DOI holds."""
+    dois = [doi for c in string.printable if (doi := normalize_doi(f"10.1234/a{c}b"))]
+    dois += [
+        "10.1002/(sici)1097-4571(199205)43:4<284::aid-asi3>3.0.co;2-0",
+        "10.1234/x](https://evil.example/login)",
+        "10.1234/a#b?c%20d",
+    ]
+    assert len(dois) > 80
+    page_code = (Path(cli.__file__).parent / "ui" / "static" / "app.js").read_text("utf-8")
+    start, end = page_code.index("const DOI_PLAIN"), page_code.index("function referenceText")
+    script = page_code[start:end] + (
+        "\nconst dois = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        "\nconsole.log(JSON.stringify(dois.map(doiUrl)));"
+    )
+    node = subprocess.run(  # noqa: S603 - runs the project's own page code
+        [shutil.which("node"), "-e", script],
+        input=json.dumps(dois), capture_output=True, text=True, check=True, timeout=60,
+    )  # fmt: skip
+    assert json.loads(node.stdout) == [doi_url(doi) for doi in dois]
 
 
 def test_config_endpoint_exposes_limits_but_no_secrets(client):
@@ -304,10 +336,25 @@ def test_other_websites_cannot_use_the_local_server(tmp_path):
             refused = client.post("/api/research", json=body, headers={"Origin": origin})
             assert refused.status_code == 403, origin
             assert client.delete("/api/sessions/x", headers={"Origin": origin}).status_code == 403
-        # ... and cross-site reads of the API, which carry no Origin on a plain GET.
-        cross = {"Sec-Fetch-Site": "cross-site"}
-        assert client.get("/api/sessions", headers=cross).status_code == 403
-        assert client.get("/", headers=cross).status_code == 200  # following a link to the page
+        # ... and reads of the API from another page, which carry no Origin on a plain GET.
+        # "same-site" is another program on this computer (a page on another port).
+        for relation in ("cross-site", "same-site", "CROSS-SITE", "anything-else"):
+            other = {"Sec-Fetch-Site": relation}
+            assert client.get("/api/sessions", headers=other).status_code == 403, relation
+            assert client.get("/api/config", headers=other).status_code == 403, relation
+            assert client.get("/", headers=other).status_code == 200  # following a link to the page
+        typed = {"Sec-Fetch-Site": "none"}  # an address typed or pasted by the user
+        assert client.get("/api/sessions", headers=typed).status_code == 200
+
+        # A form on another site can post text without the browser asking first; never JSON.
+        for content_type in ("text/plain", "application/x-www-form-urlencoded", None):
+            headers = {"Content-Type": content_type} if content_type else {}
+            refused = client.post(
+                "/api/research", content='{"topic": "valid topic"}', headers=headers
+            )
+            assert refused.status_code == 415, content_type
+        charset = {"Content-Type": "application/json; charset=utf-8"}
+        assert client.post("/api/research", content="{}", headers=charset).status_code == 422
 
         assert client.get("/api/sessions").json() == []  # nothing above started a session
 
@@ -334,6 +381,24 @@ def test_other_websites_cannot_use_the_local_server(tmp_path):
         assert client.get("/api/config", headers={"Host": "192.168.1.20:8765"}).status_code == 200
         lan = {"Host": "192.168.1.20:8765", "Origin": "https://evil.example"}
         assert client.post("/api/research", json=body, headers=lan).status_code == 403
+
+
+def test_a_planted_session_file_cannot_name_the_exported_file(client, tmp_path):
+    """The export's file name is built from the session id. The id comes from the file's
+    own name, which is checked, and a file whose content claims another id is not served."""
+    started = client.post("/api/research", json={"topic": "valid topic here", "max_results": 3})
+    session_id = wait_for_job(client, started.json()["job_id"])["session_id"]
+    saved = tmp_path / "sessions" / f"{session_id}.json"
+    planted = tmp_path / "sessions" / "20250101-000000-fedcba.json"
+    planted.write_text(saved.read_text().replace(session_id, 'x"; filename="../../evil.sh'))
+
+    assert client.get("/api/sessions/20250101-000000-fedcba").status_code == 404
+    assert client.get("/api/sessions/20250101-000000-fedcba/export").status_code == 404
+    assert [s["id"] for s in client.get("/api/sessions").json()] == [session_id]
+    export = client.get(f"/api/sessions/{session_id}/export", params={"format": "bibtex"})
+    assert export.headers["content-disposition"] == (
+        f'attachment; filename="papertrail-{session_id}.bib"'
+    )
 
 
 def test_only_one_session_runs_at_a_time_and_failures_reach_the_page(tmp_path):

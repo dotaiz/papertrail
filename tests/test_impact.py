@@ -579,11 +579,13 @@ async def test_a_record_that_conflicts_with_its_registry_entry_gets_no_impact_le
     disputed, sound = by_doi["10.1234/example.2"], by_doi["10.1234/example.1"]
     assert disputed.verification.status is VerificationStatus.CONFLICT
     assert disputed.impact.level is ImpactLevel.UNKNOWN
-    assert disputed.impact.basis.startswith("Not assessed: this record disagrees with the registry")
+    assert disputed.impact.basis.startswith("Not assessed: the DOI given for this record failed")
     assert disputed.impact.citation_percentile is None and disputed.impact.venue_id is None
     assert sound.verification.status is VerificationStatus.VERIFIED and sound.impact_rank >= 3
     assert disputed not in report.best_bets()
-    assert "Not assessed: this record disagrees" in render_markdown(report)
+    assert "Not assessed: the DOI given for this record failed verification" in render_markdown(
+        report
+    )
 
 
 @anyio

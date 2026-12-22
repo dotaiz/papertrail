@@ -13,6 +13,7 @@ import io
 import re
 import unicodedata
 
+from papertrail.core.text import doi_url
 from papertrail.models.paper import Paper, PublicationType
 from papertrail.models.research import ResearchReport
 
@@ -25,6 +26,9 @@ MEDIA_TYPES = {
     "bibtex": "application/x-bibtex",
 }
 
+# BibTeX counts braces to find where a field ends, and "\}" still counts as one. A brace
+# from a record is therefore written as a command that prints one; the "{}" each of
+# these carries is a matched pair, so a value can never close its own field.
 _BIBTEX_ESCAPES = {
     "\\": r"\textbackslash{}",
     "&": r"\&",
@@ -32,11 +36,12 @@ _BIBTEX_ESCAPES = {
     "$": r"\$",
     "#": r"\#",
     "_": r"\_",
-    "{": r"\{",
-    "}": r"\}",
+    "{": r"\textbraceleft{}",
+    "}": r"\textbraceright{}",
     "~": r"\textasciitilde{}",
     "^": r"\textasciicircum{}",
 }
+_ARXIV_ID_RE = re.compile(r"[A-Za-z0-9.\-]+(?:/[0-9]+)?(?:v[0-9]+)?")
 _BIBTEX_TYPES = {
     PublicationType.JOURNAL_ARTICLE: "article",
     PublicationType.REVIEW: "article",
@@ -56,6 +61,22 @@ def _ascii(text: str) -> str:
 
 def bibtex_escape(value: str) -> str:
     return "".join(_BIBTEX_ESCAPES.get(ch, ch) for ch in value)
+
+
+def _bibtex_verbatim(value: str | None) -> str | None:
+    """A DOI or link, which BibTeX styles print as given, or None if it is unsafe as given.
+
+    The Paper model only lets through DOIs and links without braces or backslashes
+    (see core/text.py). This is the same test once more, at the place it matters.
+    """
+    if not value or any(ch in value for ch in "{}\\") or not value.isprintable():
+        return None
+    return value
+
+
+def _bibtex_comment(value: str) -> str:
+    """Text for a comment line. BibTeX reads an entry wherever it meets an "@"."""
+    return " ".join(value.split()).replace("@", "(at)")
 
 
 def bibtex_key(paper: Paper, taken: set[str]) -> str:
@@ -94,19 +115,20 @@ def to_bibtex(report: ResearchReport) -> str:
             ("author", " and ".join(bibtex_escape(a.name) for a in paper.authors) or None),
             ("year", str(paper.year) if paper.year else None),
             (venue_field, bibtex_escape(paper.venue) if paper.venue else None),
-            ("doi", paper.doi),
-            ("url", paper.url or paper.open_access_url),
+            ("doi", _bibtex_verbatim(paper.doi)),
+            ("url", _bibtex_verbatim(paper.url or paper.open_access_url)),
         ]
-        arxiv_id = paper.identifiers.get("arxiv")
-        if arxiv_id:
+        arxiv_id = paper.identifiers.get("arxiv") or ""
+        if _ARXIV_ID_RE.fullmatch(arxiv_id):
             fields += [("eprint", arxiv_id), ("archiveprefix", "arXiv")]
         if paper.is_retracted:
             fields.append(("note", "RETRACTED"))
         body = ",\n".join(f"  {name} = {{{value}}}" for name, value in fields if value)
         entries.append(f"@{entry_type}{{{bibtex_key(paper, taken)},\n{body}\n}}")
     header = (
-        f"% PaperTrail export: {bibtex_escape(report.request.topic)}\n"
-        f"% Generated {report.created_at}. Metadata comes from the academic sources listed in\n"
+        f"% PaperTrail export: {_bibtex_comment(report.request.topic)}\n"
+        f"% Generated {_bibtex_comment(report.created_at)}. Metadata comes from the academic "
+        "sources listed in\n"
         "% each record's DOI/URL; verify entries before submission.\n\n"
     )
     return header + "\n\n".join(entries) + "\n"
@@ -155,8 +177,16 @@ CSV_COLUMNS = [
 
 
 def _csv_safe(value: object) -> object:
-    """Neutralise spreadsheet formula injection from external text."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+    """Neutralise spreadsheet formula injection from external text.
+
+    A cell that starts with =, +, - or @ is read as a formula by spreadsheet
+    programs. So is one that hides the sign behind leading spaces, or writes it as
+    a full-width character, in some of them. All get a leading apostrophe.
+    """
+    if not isinstance(value, str):
+        return value
+    first = unicodedata.normalize("NFKC", value.lstrip()[:1])[:1]
+    if first in ("=", "+", "-", "@") or value[:1] in ("\t", "\r", "\n"):
         return "'" + value
     return value
 
@@ -228,15 +258,19 @@ def format_authors(paper: Paper, limit: int = 6) -> str:
     return ", ".join(names)
 
 
-def format_reference(paper: Paper) -> str:
+def reference_link(paper: Paper) -> str | None:
+    """Where a reference leads: the DOI resolver if there is a DOI, else the record's page."""
+    return doi_url(paper.doi) if paper.doi else paper.url
+
+
+def format_reference(paper: Paper, *, link: bool = True) -> str:
     """Plain-text reference built only from retrieved metadata."""
     parts = [f"{format_authors(paper)} ({paper.year or 'n.d.'}). {paper.title.rstrip('.')}."]
     if paper.venue:
         parts.append(f"{paper.venue}.")
-    if paper.doi:
-        parts.append(f"https://doi.org/{paper.doi}")
-    elif paper.url:
-        parts.append(paper.url)
+    target = reference_link(paper) if link else None
+    if target:
+        parts.append(target)
     if paper.is_retracted:
         parts.append("[RETRACTED]")
     return " ".join(parts)

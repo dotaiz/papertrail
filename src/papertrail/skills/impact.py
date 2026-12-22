@@ -286,16 +286,18 @@ async def enrich_impact(
 
 
 def withhold_impact(paper: Paper) -> None:
-    """Show no impact level for a record that disagrees with its own registry entry.
+    """Show no impact level for a record whose DOI failed verification.
 
     Citation and venue data are fetched by DOI. If the registry describes that DOI
-    differently from this record, the data may belong to a different work.
+    differently from this record, or does not know the DOI at all, the data may
+    belong to a different work.
     """
     paper.impact = ImpactSignals(
         level=ImpactLevel.UNKNOWN,
         basis=(
-            "Not assessed: this record disagrees with the registry entry for its DOI, so "
-            "the citation and venue data found under that DOI may describe another work."
+            "Not assessed: the DOI given for this record failed verification (see the "
+            "verification line), so citation and venue data found under that DOI may "
+            "describe another work."
         ),
         source="none",
     )

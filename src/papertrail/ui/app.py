@@ -80,7 +80,10 @@ def create_app(
 ) -> FastAPI:
     """Build the app. ``allowed_hosts`` lists the names it may be addressed by;
     ``None`` accepts any (used only when the user binds to a network address)."""
-    app = FastAPI(title="PaperTrail", version=__version__, docs_url=None, redoc_url=None)
+    # No generated API description or documentation pages: the page is the only client.
+    app = FastAPI(
+        title="PaperTrail", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+    )
     store = SessionStore(settings.data_dir)
     research_agent = agent or ResearchAgent(settings, store=store)
     if research_agent.store is None:
@@ -203,15 +206,26 @@ def create_app(
                 status_code=403,
             )
         # A browser names the page a request came from in Origin (always, for anything
-        # but a plain GET) and says in Sec-Fetch-Site whether that page is another site.
+        # but a plain GET) and says in Sec-Fetch-Site how that page relates to this one:
+        # "same-origin" for PaperTrail's own page, "none" for an address typed by the
+        # user, anything else for another site or another program on this computer.
         # Tools such as curl send neither header and are let through.
         origin = request.headers.get("origin")
-        cross_site = request.headers.get("sec-fetch-site", "").lower() == "cross-site"
+        relation = request.headers.get("sec-fetch-site", "").lower()
+        is_api = request.url.path.startswith("/api/")
         if (origin is not None and origin != f"{request.url.scheme}://{host}") or (
-            cross_site and request.url.path.startswith("/api/")
+            is_api and relation not in ("", "same-origin", "none")
         ):
             return PlainTextResponse(
                 "Requests from other websites are not accepted.", status_code=403
+            )
+        # A page on another site can send a form or plain text without the browser asking
+        # first, but not JSON. The API takes nothing else.
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if is_api and request.method == "POST" and media_type != "application/json":
+            return PlainTextResponse(
+                "The PaperTrail API accepts JSON only (Content-Type: application/json).",
+                status_code=415,
             )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"

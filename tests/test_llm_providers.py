@@ -6,6 +6,7 @@ their failure modes correctly. They are not live integration tests.
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import anthropic
@@ -16,9 +17,10 @@ from pydantic import BaseModel, ValidationError
 from papertrail.core.cache import Cache
 from papertrail.core.config import Settings
 from papertrail.core.errors import LLMError
+from papertrail.core.text import UNTRUSTED_DATA_RULES, new_boundary, wrap_untrusted
 from papertrail.providers.llm import build_llm
 from papertrail.providers.llm.anthropic_provider import FALLBACK_BETA, AnthropicProvider
-from papertrail.providers.llm.base import LLMProvider
+from papertrail.providers.llm.base import LLMProvider, api_detail
 from papertrail.providers.llm.openai_provider import OpenAIProvider
 
 try:  # current SDK releases are built on httpx2; older ones on httpx
@@ -221,7 +223,11 @@ async def test_anthropic_stop_reasons_are_checked_before_reading_output():
 
 async def test_the_providers_own_explanation_goes_to_the_log_not_the_message(caplog):
     """A bare "HTTP 400" cannot be acted on; the reason is logged, the report stays generic."""
-    reason = "This model needs 30-day data retention,\n  which this organization has turned off."
+    # Providers sometimes repeat part of the request in an error, the key included.
+    reason = (
+        "Key sk-ant-test-0a1b2c3d was accepted, but this model needs 30-day data retention,\n"
+        "  which this organization has turned off."
+    )
     refused = anthropic.BadRequestError(
         "bad request", response=sdk_response(400), body={"error": {"message": reason}}
     )
@@ -234,7 +240,11 @@ async def test_the_providers_own_explanation_goes_to_the_log_not_the_message(cap
 
     caplog.clear()
     refused = openai.BadRequestError(
-        "bad request", response=sdk_response(400), body={"message": "Unsupported value: 'x'." * 40}
+        "bad request",
+        response=sdk_response(400),
+        body={
+            "message": "Incorrect API key provided: sk-test-9z8y7x. " + "Unsupported value. " * 40
+        },
     )
     provider, _ = openai_provider(refused)
     with caplog.at_level("WARNING"), pytest.raises(LLMError) as caught:
@@ -318,6 +328,68 @@ async def test_schema_violations_are_rejected_then_retried_once():
     with pytest.raises(LLMError):
         await llm.complete(system="s", user="u", schema=Answer)
     assert llm.calls_made == 1  # the SDK already retried; PaperTrail does not pile on
+
+
+def test_anything_shaped_like_a_key_is_masked_before_it_is_logged():
+    echoed = (
+        "Incorrect API key provided: sk-proj-AbC123_def-456ghi789. You can find your "
+        "key in the account settings."
+    )
+    shown = api_detail(echoed)
+    assert "sk-proj" not in shown and "456ghi789" not in shown
+    assert shown.startswith("Incorrect API key provided: [hidden]") and "account settings" in shown
+    assert api_detail("Authorization: Bearer abc.def-ghi was refused") == (
+        "Authorization: [hidden] was refused"
+    )
+    token = "a1B2c3D4" * 6  # 48 characters with no break: a token, whatever it is called
+    assert api_detail(f"credential {token} has expired") == "credential [hidden] has expired"
+    assert api_detail("Unsupported value: 'x'.") == "Unsupported value: 'x'."  # ordinary text stays
+    assert api_detail("model claude-opus-5-5 not found") == "model claude-opus-5-5 not found"
+
+
+async def test_an_answer_the_sdk_cannot_read_is_malformed_output_not_a_crash(caplog):
+    """A gateway's error page sent with status 200 makes an SDK raise whatever it raises."""
+    unreadable = TypeError("'NoneType' object is not iterable")
+    llm = ScriptedLLM([unreadable, {"value": 5}])
+    with caplog.at_level("WARNING"):
+        assert (await llm.complete(system="s", user="u", schema=Answer)).value == 5
+    assert llm.calls_made == 2 and "could not be read (TypeError)" in caplog.text
+
+    llm = ScriptedLLM([unreadable, KeyError("content")])
+    with pytest.raises(LLMError) as caught:
+        await llm.complete(system="s", user="u", schema=Answer)
+    assert caught.value.kind == "invalid_output" and llm.calls_made == 2
+    assert caught.value.message == "The LLM provider's answer could not be read."
+    assert isinstance(caught.value.__cause__, KeyError)
+
+    # Stopping the session is not an unreadable answer.
+    llm = ScriptedLLM([asyncio.CancelledError()])
+    with pytest.raises(asyncio.CancelledError):
+        await llm.complete(system="s", user="u", schema=Answer)
+    assert llm.calls_made == 1
+
+
+async def test_the_cache_does_not_depend_on_the_random_delimiter_name():
+    """Each prompt wraps external text in a delimiter with a new random name. If that name
+    were part of the cache key, no request would ever be found in the cache again."""
+    llm = ScriptedLLM([{"value": 1}, {"value": 2}, {"value": 3}], cache=Cache.in_memory())
+
+    def ask(text: str, **kwargs):
+        boundary = new_boundary()
+        return llm.complete(
+            system=UNTRUSTED_DATA_RULES.format(boundary=boundary),
+            user=f"Summarise:\n{wrap_untrusted(text, boundary)}",
+            schema=Answer,
+            **kwargs,
+        )
+
+    first = await ask("the same abstract")
+    again = await ask("the same abstract")
+    other = await ask("another abstract")
+    assert (first.value, again.value, other.value) == (1, 1, 2)
+    assert (llm.calls_made, llm.cache_hits) == (2, 1)
+    assert (await ask("the same abstract", use_cache=False)).value == 3  # asked for afresh
+    assert (await ask("the same abstract")).value == 3 and llm.cache_hits == 2
 
 
 async def test_identical_calls_are_served_from_cache():

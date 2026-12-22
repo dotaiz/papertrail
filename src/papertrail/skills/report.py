@@ -9,9 +9,12 @@ never filled in.
 
 from __future__ import annotations
 
+import re
+
+from papertrail.core.text import doi_url
 from papertrail.models.paper import EvidenceLevel, Paper
 from papertrail.models.research import CitedPoint, ResearchReport, SearchLog
-from papertrail.skills.export import format_authors, format_reference
+from papertrail.skills.export import format_authors, format_reference, reference_link
 from papertrail.skills.gaps import GAP_CAVEAT
 from papertrail.skills.impact import IMPACT_LABELS
 
@@ -27,9 +30,52 @@ _EVIDENCE_TEXT = {
 }
 
 
+_MD_SPECIAL = re.compile(r"([\\\[\]`*|])")
+_MD_MARKER = re.compile(r"\\\[(\d+(?:, \d+)*)\\\](?![:(])")
+
+
 def _md(text: str) -> str:
-    """Escape the few characters that would break Markdown structure in external text."""
-    return text.replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
+    """Make text from a record or a model inert in Markdown.
+
+    Such text must not be able to add a link, an image, HTML or table structure to
+    the report. Square brackets, backticks, asterisks, pipes and backslashes are
+    escaped, angle brackets become entities, and line breaks and runs of spaces
+    become one space (indented text would be shown as code).
+    """
+    text = _MD_SPECIAL.sub(r"\\\1", " ".join(text.split()))
+    return text.replace("<", "&lt;").replace(">", "&gt;")
+
+
+# What makes a line something other than a paragraph: "# " (heading), "- " or "+ " or
+# "1. " (list), "~~~" (code block), a row of dashes or underscores (rule).
+_MD_LINE_START = re.compile(
+    r"^(?:(#{1,6}(?= |$)|[-+](?= |$)|~{3,}|(?:- ?){3,}$|(?:_ ?){3,}$)|(\d{1,9})([.)])(?= |$))"
+)
+
+
+def _md_line(text: str) -> str:
+    """``_md`` for text that begins a line or a list item.
+
+    There, a leading "# ", "- " or "1. " would turn the text into a heading or a
+    nested list, and "~~~" would open a code block that swallows the rest of the
+    report. One backslash makes the text a paragraph again.
+    """
+
+    def escape(match: re.Match[str]) -> str:
+        symbol, number, delimiter = match.groups()
+        return f"\\{symbol}" if symbol else f"{number}\\{delimiter}"
+
+    return _MD_LINE_START.sub(escape, _md(text))
+
+
+def _md_cited(text: str) -> str:
+    """Like ``_md``, for prose that carries reference numbers such as [3] or [3, 9].
+
+    Those numbers were written by ``CitationChecker`` and are kept readable. One
+    followed by a colon or an opening parenthesis stays escaped: a colon would define
+    a link target and a parenthesis would make the number itself a link.
+    """
+    return _MD_MARKER.sub(r"[\1]", _md_line(text))
 
 
 def _older(paper: Paper) -> str:
@@ -45,7 +91,7 @@ def _points(points: list[CitedPoint], show_basis: bool = True) -> list[str]:
     lines = []
     for point in points:
         basis = f" _({_BASIS_LABEL[point.basis]})_" if show_basis else ""
-        lines.append(f"- {_md(point.text)}{_cite(point.paper_refs)}{basis}")
+        lines.append(f"- {_md_line(point.text)}{_cite(point.paper_refs)}{basis}")
     return lines
 
 
@@ -76,7 +122,7 @@ def impact_fields(paper: Paper) -> list[str]:
     if impact.venue_core_listed:
         numbers.append("venue on the CWTS core list")
     if numbers:
-        fields.append(f"**Impact data ({impact.source}):** {'; '.join(numbers)}")
+        fields.append(f"**Impact data ({_md(impact.source)}):** {'; '.join(numbers)}")
     return fields
 
 
@@ -101,8 +147,8 @@ def paper_section(paper: Paper, heading: str = "###") -> list[str]:
             f"**Relevance:** {rel.total}/100 ({rel.band.value})",
             f"**Score breakdown:** topic {rel.topic_alignment}/40, question "
             f"{rel.question_alignment}/30, method and domain {rel.method_domain}/20, scope "
-            f"{rel.scope_alignment}/10 (method: {rel.method}; confidence: {rel.confidence}; "
-            f"based on: {rel.evidence_basis.lower()})",
+            f"{rel.scope_alignment}/10 (method: {_md(rel.method)}; confidence: "
+            f"{_md(rel.confidence)}; based on: {_md(rel.evidence_basis.lower())})",
             f"**Why it matches:** {_md(rel.explanation)}",
         ]
         if rel.matched_concepts:
@@ -111,7 +157,7 @@ def paper_section(paper: Paper, heading: str = "###") -> list[str]:
     if paper.analysis:
         fields.append(f"**Summary:** {_md(paper.analysis.summary)}")
         if paper.analysis.key_findings:
-            findings = "".join(f"\n  - {_md(f)}" for f in paper.analysis.key_findings)
+            findings = "".join(f"\n  - {_md_line(f)}" for f in paper.analysis.key_findings)
             fields.append(f"**Key findings (as stated in the abstract):**{findings}")
         fields += [
             f"**Methodology:** {_md(paper.analysis.methodology or 'Not stated in the abstract.')}",
@@ -120,20 +166,22 @@ def paper_section(paper: Paper, heading: str = "###") -> list[str]:
         fields += [f"**Check:** {_md(w)}" for w in paper.analysis.grounding_warnings]
     fields.append(f"**Evidence:** {_EVIDENCE_TEXT[paper.evidence_level]}")
     citation = (
-        f"{paper.citation_count} (source: {paper.citation_source})"
+        f"{paper.citation_count} (source: {_md(paper.citation_source or 'unknown')})"
         if paper.citation_count is not None
         else "unavailable"
     )
     fields.append(f"**Citations:** {citation}")
+    # Link targets are DOIs and http(s) links that the Paper model has already made
+    # safe to write (see core/text.py); the visible text is escaped like any other.
     links = []
     if paper.doi:
-        links.append(f"DOI [{paper.doi}](https://doi.org/{paper.doi})")
+        links.append(f"DOI [{_md(paper.doi)}]({doi_url(paper.doi)})")
     if paper.url:
         links.append(f"[publication page]({paper.url})")
     if paper.open_access_url:
         links.append(f"[open-access copy]({paper.open_access_url})")
     fields.append(f"**Source:** {' | '.join(links) if links else 'no link available'}")
-    fields.append(f"**Found via:** {', '.join(paper.sources)}")
+    fields.append(f"**Found via:** {_md(', '.join(paper.sources))}")
     verification = paper.verification
     detail = "; ".join(verification.checks + verification.issues)
     fields.append(
@@ -152,12 +200,12 @@ def render_markdown(report: ResearchReport) -> str:
         "_Follow the evidence. Discover the research._",
         "",
         f"- **Research question:** {_md(request.question) if request.question else 'none given'}",
-        f"- **Search date:** {log.searched_at}",
+        f"- **Search date:** {_md(log.searched_at)}",
         f"- **Publication window:** {year_from}-{year_to}",
         f"- **Papers in this report:** {len(report.papers)} "
         f"(requested up to {request.max_results}, minimum relevance {request.min_relevance})",
-        f"- **LLM:** {log.llm_provider or 'none'}"
-        + (f" / {log.llm_model}" if log.llm_model else ""),
+        f"- **LLM:** {_md(log.llm_provider or 'none')}"
+        + (f" / {_md(log.llm_model)}" if log.llm_model else ""),
         "",
         "> Relevance scores are explainable estimates of how well a paper matches the question. "
         "Impact levels are a separate indicator built from citation and venue data; neither "
@@ -167,12 +215,12 @@ def render_markdown(report: ResearchReport) -> str:
     ]
 
     if report.analysis.scope:
-        lines += ["## Topic and scope", "", _md(report.analysis.scope), ""]
+        lines += ["## Topic and scope", "", _md_line(report.analysis.scope), ""]
         if report.analysis.key_concepts:
             lines += [f"**Key concepts:** {_md(', '.join(report.analysis.key_concepts))}", ""]
 
     if synthesis.executive_summary:
-        lines += ["## Executive summary", "", synthesis.executive_summary, ""]
+        lines += ["## Executive summary", "", _md_cited(synthesis.executive_summary), ""]
 
     lines += ["## Most relevant publications", ""]
     if report.papers:
@@ -212,7 +260,7 @@ def render_markdown(report: ResearchReport) -> str:
 
     lines += ["## Literature synthesis", ""]
     if not synthesis.available:
-        lines += [f"_{' '.join(synthesis.notes) or 'No written synthesis is available.'}_", ""]
+        lines += [f"_{_md(' '.join(synthesis.notes)) or 'No written synthesis is available.'}_", ""]
     else:
         lines += [
             "Each statement is labelled: _reported by authors_, _synthesized across papers_, "
@@ -266,22 +314,27 @@ def render_markdown(report: ResearchReport) -> str:
             for n, i in enumerate(synthesis.reading_order, 1)
         ] + [""]
     if synthesis.available and synthesis.notes:
-        lines += ["### Synthesis notes", "", *[f"- {_md(n)}" for n in synthesis.notes], ""]
+        lines += ["### Synthesis notes", "", *[f"- {_md_line(n)}" for n in synthesis.notes], ""]
 
     lines += ["## References", ""]
     for paper in sorted(report.papers, key=lambda p: p.ref or 0):
-        lines.append(f"[{paper.ref}] {_md(format_reference(paper))}")
+        # The link is written as an autolink: its text is its target, and nothing in
+        # it is read as Markdown.
+        link = reference_link(paper)
+        text = _md(format_reference(paper, link=False))
+        lines.append(f"[{paper.ref}] {text}" + (f" <{link}>" if link else ""))
         lines.append("")
 
     lines += ["## How this search was run", ""]
-    lines.append(f"- **Queries:** {'; '.join(f'`{q}`' for q in log.queries) or 'none'}")
+    queries = "; ".join(f"“{_md(q)}”" for q in log.queries)
+    lines.append(f"- **Queries:** {queries or 'none'}")
     for run in log.providers:
         if run.skipped_reason:
-            lines.append(f"- **{run.provider}:** skipped ({_md(run.skipped_reason)})")
+            lines.append(f"- **{_md(run.provider)}:** skipped ({_md(run.skipped_reason)})")
         else:
             problems = f"; problems: {_md('; '.join(run.errors))}" if run.errors else ""
             lines.append(
-                f"- **{run.provider}:** {run.queries_run} queries, "
+                f"- **{_md(run.provider)}:** {run.queries_run} queries, "
                 f"{run.records_retrieved} records{problems}"
             )
     lines.append(
@@ -297,11 +350,11 @@ def render_markdown(report: ResearchReport) -> str:
     lines.append(f"- **Filters:** {_md(filters)}")
     if log.limitations:
         lines += ["", "### Limitations of this search", ""]
-        lines += [f"- {_md(limitation)}" for limitation in log.limitations]
+        lines += [f"- {_md_line(limitation)}" for limitation in log.limitations]
     lines += [
         "",
         "---",
-        f"Generated by PaperTrail {report.papertrail_version}. Session `{report.id}`.",
+        f"Generated by PaperTrail {_md(report.papertrail_version)}. Session {_md(report.id)}.",
         "",
     ]
     return "\n".join(lines)

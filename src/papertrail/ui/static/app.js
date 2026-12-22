@@ -338,7 +338,7 @@ function paperCard(paper, scope) {
   ]);
   scoreBox.setAttribute("aria-label", rel ? `Relevance ${rel.total} out of 100, ${rel.band}` : "Not scored");
 
-  const titleLink = safeLink(paper.url || (paper.doi ? `https://doi.org/${paper.doi}` : null), paper.title);
+  const titleLink = safeLink(paper.url || (paper.doi ? doiUrl(paper.doi) : null), paper.title);
   const title = el("h3", {}, [`[${paper.ref}] `, titleLink || paper.title]);
   const authors = paper.authors.map((a) => a.name);
   const authorText = authors.length > 6 ? `${authors.slice(0, 6).join(", ")}, et al.` : authors.join(", ") || "Unknown author";
@@ -408,7 +408,7 @@ function paperCard(paper, scope) {
   for (const flag of paper.flags) details.append(el("p", { class: "flag", text: flag }));
 
   const links = el("div", { class: "links" }, [
-    paper.doi ? safeLink(`https://doi.org/${paper.doi}`, `DOI: ${paper.doi}`) : null,
+    paper.doi ? safeLink(doiUrl(paper.doi), `DOI: ${paper.doi}`) : null,
     safeLink(paper.url, "Publication page"),
     safeLink(paper.open_access_url, "Open-access copy"),
     el("button", { type: "button", class: "link", text: "Copy citation", on: { click: (e) => copyCitation(paper, e.target) } }),
@@ -418,10 +418,21 @@ function paperCard(paper, scope) {
   return card;
 }
 
+const DOI_PLAIN = { "%2F": "/", "%3A": ":", "%3B": ";", "%24": "$", "%26": "&", "%2B": "+", "%3D": "=", "%40": "@" };
+
+function doiUrl(doi) {
+  // Every character that could end the link, or cut the DOI short ("#", "?"), is
+  // encoded. Written to give the same result as doi_url() in core/text.py.
+  const encoded = encodeURIComponent(doi)
+    .replace(/%(?:2F|3A|3B|24|26|2B|3D|40)/gi, (code) => DOI_PLAIN[code.toUpperCase()])
+    .replace(/[()']/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `https://doi.org/${encoded}`;
+}
+
 function referenceText(paper) {
   const authors = paper.authors.map((a) => a.name);
   const names = authors.length > 6 ? `${authors.slice(0, 6).join(", ")}, et al.` : authors.join(", ") || "Unknown author";
-  const link = paper.doi ? `https://doi.org/${paper.doi}` : paper.url || "";
+  const link = paper.doi ? doiUrl(paper.doi) : paper.url || "";
   return `${names} (${paper.year ?? "n.d."}). ${paper.title.replace(/\.$/, "")}. ${paper.venue ? `${paper.venue}. ` : ""}${link}`.trim();
 }
 

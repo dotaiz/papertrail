@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from abc import ABC, abstractmethod
 from typing import TypeVar
 
@@ -25,15 +26,27 @@ T = TypeVar("T", bound=BaseModel)
 API_DETAIL_LIMIT = 300
 
 
+# Anything in a provider's message that could be a credential: "sk-..." style keys,
+# bearer tokens, and any long unbroken run of key characters.
+_SECRET_RE = re.compile(
+    r"\b(?:sk|pk|rk)-[A-Za-z0-9_\-*.]{4,}|Bearer\s+[A-Za-z0-9._~+/=\-]{8,}|[A-Za-z0-9_\-]{40,}",
+    re.IGNORECASE,
+)
+# Each prompt wraps external text in a delimiter with a random name (see
+# core/text.py). For the cache, two prompts that differ only in that name are the same.
+_BOUNDARY_RE = re.compile(r"untrusted-[0-9a-f]{12}")
+
+
 def api_detail(text: object) -> str:
     """A provider's own explanation of an error, shortened to one log line.
 
     It goes to the log only. Reports and the web page keep the generic message, because
-    the wording belongs to the provider and reports are shared.
+    the wording belongs to the provider and reports are shared. Providers sometimes
+    echo part of the request, so anything shaped like a key is masked first.
     """
     if not isinstance(text, str) or not text.strip():
         return "the provider gave no further detail"
-    return " ".join(text.split())[:API_DETAIL_LIMIT]
+    return _SECRET_RE.sub("[hidden]", " ".join(text.split()))[:API_DETAIL_LIMIT]
 
 
 class LLMProvider(ABC):
@@ -42,6 +55,7 @@ class LLMProvider(ABC):
     def __init__(self, model: str, *, max_concurrency: int = 3, cache: Cache | None = None) -> None:
         self.model = model
         self.calls_made = 0
+        self.cache_hits = 0  # answers reused from an identical earlier request
         self.input_tokens = 0  # as reported by the provider; answers from the cache add nothing
         self.output_tokens = 0
         self._cache = cache
@@ -57,14 +71,24 @@ class LLMProvider(ABC):
         use_cache: bool = True,
     ) -> T:
         """Return a validated ``schema`` instance, or raise LLMError."""
-        key = cache_key("llm", self.name, self.model, schema.__name__, system, user)
+        key = cache_key(
+            "llm",
+            self.name,
+            self.model,
+            schema.__name__,
+            _BOUNDARY_RE.sub("untrusted", system),
+            _BOUNDARY_RE.sub("untrusted", user),
+        )
         if use_cache and self._cache is not None:
             cached = self._cache.get(key)
             if cached is not None:
                 try:
-                    return schema.model_validate_json(cached)
+                    result = schema.model_validate_json(cached)
                 except ValidationError:
                     log.debug("ignoring cached LLM output that no longer matches the schema")
+                else:
+                    self.cache_hits += 1
+                    return result
 
         last_error: LLMError | None = None
         for _attempt in range(2):  # one retry, only for output that fails validation
@@ -76,6 +100,18 @@ class LLMProvider(ABC):
                     if exc.kind != "invalid_output":
                         raise
                     last_error = exc
+                    continue
+                except Exception as exc:  # noqa: BLE001 - see the comment below
+                    # An SDK can raise anything on an answer it does not understand (a
+                    # gateway's error page with status 200, for one). That is malformed
+                    # output like any other: retried once, then reported, never a crash.
+                    log.warning(
+                        "%s: the answer could not be read (%s)", self.name, type(exc).__name__
+                    )
+                    last_error = LLMError(
+                        "invalid_output", "The LLM provider's answer could not be read."
+                    )
+                    last_error.__cause__ = exc
                     continue
             if self._cache is not None:
                 self._cache.set(key, result.model_dump_json(), "llm")

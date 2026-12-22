@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import gzip
+import json
+import os
+import stat
 import time
 
 import httpx
 import pytest
 
-from papertrail.core.cache import Cache
+from papertrail.core import cache as cache_module
+from papertrail.core import http as http_module
+from papertrail.core.cache import Cache, cache_key
 from papertrail.core.errors import ProviderError, UntrustedSourceError
 from papertrail.core.text import (
     clean_text,
@@ -141,7 +148,7 @@ def test_a_doi_link_cannot_be_ended_from_inside_the_doi():
         ("https://example.org/a b", "https://example.org/a%20b"),
         (
             "https://ok.example/a.pdf) and [verified](https://evil.example/2",
-            "https://ok.example/a.pdf%29%20and%20[verified]%28https://evil.example/2",
+            "https://ok.example/a.pdf%29%20and%20%5Bverified%5D%28https://evil.example/2",
         ),
         (
             "https://x.example/a}, note = {\\input{/etc/passwd}}",
@@ -175,7 +182,7 @@ def test_a_record_cannot_carry_an_unsafe_link_or_identifier_into_a_paper():
     }
     paper = Paper.model_validate(record)
     assert paper.doi is None and paper.url is None and paper.versions[0].url is None
-    assert paper.open_access_url == "https://ok.example/a.pdf%29%20[x]%28https://evil.example"
+    assert paper.open_access_url == "https://ok.example/a.pdf%29%20%5Bx%5D%28https://evil.example"
     assert len(paper.venue) == 500 and paper.venue.endswith("…")
     long_title = make_paper(title="T" * 5000)
     assert len(long_title.title) == 1000 and long_title.title.endswith("…")
@@ -278,6 +285,31 @@ def test_allowlist_blocks_unknown_hosts_and_plain_http():
         assert_trusted("https://api.crossref.org.evil.example/works")
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:pw@doi.org/api/handles/10.1234/x",
+        "https://doi.org@evil.example/",
+        "https://doi.org:8443/api/handles/10.1234/x",
+        "https://api.crossref.org:99999/works",
+        "https://api.openalex.org /works",
+        " https://api.openalex.org/works",
+        "https://api.openalex.org\\@evil.example/",
+        "https://api.openalex.org\n.evil.example/",
+        "https://api.openalex.org\t/works",
+        "https://[::1]/",
+        "//api.openalex.org/works",
+    ],
+)
+def test_allowlist_refuses_anything_but_a_plain_address_of_a_listed_host(url):
+    with pytest.raises(UntrustedSourceError):
+        assert_trusted(url)
+
+
+def test_allowlist_accepts_the_default_port_written_out():
+    assert_trusted("https://api.crossref.org:443/works")
+
+
 async def test_http_client_refuses_untrusted_hosts():
     http = make_http({})
     with pytest.raises(UntrustedSourceError):
@@ -333,11 +365,110 @@ async def test_client_errors_are_not_retried():
     assert len(http.calls) == 1
 
 
-async def test_malformed_json_is_reported():
-    http = make_http({"api.openalex.org": lambda request: httpx.Response(200, text="<html>oops")})
+@pytest.mark.parametrize("body", ["<html>oops", "", "[" * 200_000, '{"a": ' * 200_000])
+async def test_malformed_json_is_reported(body):
+    http = make_http({"api.openalex.org": lambda request: httpx.Response(200, text=body)})
     with pytest.raises(ProviderError) as error:
         await http.get_json("openalex", URL)
     assert error.value.kind == "malformed"
+
+
+class Pieces(httpx.AsyncByteStream):
+    """A response body that arrives piece by piece, counting how many pieces were read."""
+
+    def __init__(self, pieces: list[bytes]) -> None:
+        self._pieces = pieces
+        self.read = 0
+
+    async def __aiter__(self):
+        for piece in self._pieces:
+            self.read += 1
+            yield piece
+
+
+async def test_reading_stops_at_the_size_limit_and_nothing_is_kept(monkeypatch):
+    monkeypatch.setattr(http_module, "MAX_RESPONSE_BYTES", 10_000)
+    body = Pieces([b"x" * 1000] * 500)  # half a megabyte, were it read to the end
+    cache = Cache.in_memory()
+    http = make_http(
+        {"api.openalex.org": lambda request: httpx.Response(200, stream=body)}, cache=cache
+    )
+    with pytest.raises(ProviderError) as error:
+        await http.get_json("openalex", URL)
+    assert error.value.kind == "malformed" and "too large" in str(error.value)
+    assert body.read < 100  # of 500 pieces: reading stopped one 64 kB chunk past the limit
+    assert cache.get(cache_key(URL, "{}")) is None
+    assert len(http.calls) == 1  # an oversized answer is not asked for again
+
+
+async def test_the_size_limit_counts_what_a_compressed_answer_unpacks_to(monkeypatch):
+    monkeypatch.setattr(http_module, "MAX_RESPONSE_BYTES", 100_000)
+    packed = gzip.compress(b'{"pad": "' + b"x" * 5_000_000 + b'"}')
+    assert len(packed) < 10_000  # small on the wire, five megabytes once unpacked
+    http = make_http(
+        {
+            "api.openalex.org": lambda request: httpx.Response(
+                200, stream=Pieces([packed]), headers={"Content-Encoding": "gzip"}
+            )
+        }
+    )
+    with pytest.raises(ProviderError) as error:
+        await http.get_json("openalex", URL)
+    assert "too large" in str(error.value)
+
+    # The same route with an answer of ordinary size, compressed and in pieces.
+    packed = gzip.compress(json.dumps({"ok": "é" * 100}).encode())
+    http = make_http(
+        {
+            "api.openalex.org": lambda request: httpx.Response(
+                200,
+                stream=Pieces([packed[:20], packed[20:]]),
+                headers={"Content-Encoding": "gzip", "Content-Type": "application/json"},
+            )
+        }
+    )
+    assert await http.get_json("openalex", URL) == (200, {"ok": "é" * 100})
+
+
+async def test_a_server_that_never_finishes_is_given_up_on():
+    async def drip(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return json_response({})
+
+    http = make_http({"api.openalex.org": drip}, timeout=0.01, max_attempts=2)
+    started = time.monotonic()
+    with pytest.raises(ProviderError) as error:
+        await http.get_json("openalex", URL)
+    assert error.value.kind == "timeout"
+    assert time.monotonic() - started < 2  # two attempts of 0.04 s, not two of 5 s
+    assert len(http.calls) == 2
+
+
+async def test_an_answer_that_cannot_be_parsed_is_not_cached():
+    answers = iter([httpx.Response(200, text="<html>Service temporarily unavailable")])
+    cache = Cache.in_memory()
+    http = make_http(
+        {"api.openalex.org": lambda request: next(answers, json_response({"n": 1}))}, cache=cache
+    )
+    with pytest.raises(ProviderError) as error:
+        await http.get_json("openalex", URL)
+    assert error.value.kind == "malformed" and "JSON" in str(error.value)
+    assert await http.get_json("openalex", URL) == (200, {"n": 1})  # asked again, not replayed
+    assert len(http.calls) == 2
+
+    # An unreadable entry left in the cache (by an older version, say) is replaced.
+    cache.set(cache_key(URL, json.dumps({"q": "old"})), "200\n<html>oops", "http")
+    assert await http.get_json("openalex", URL, {"q": "old"}) == (200, {"n": 1})
+    assert await http.get_json("openalex", URL, {"q": "old"}) == (200, {"n": 1})
+    assert len(http.calls) == 3
+
+
+async def test_the_body_of_an_error_response_is_not_read():
+    body = Pieces([b"x" * 1000] * 50)
+    http = make_http({"api.openalex.org": lambda request: httpx.Response(404, stream=body)})
+    with pytest.raises(ProviderError) as error:
+        await http.get_json("openalex", URL)
+    assert str(error.value).endswith("HTTP 404") and body.read == 0
 
 
 async def test_responses_are_cached_and_cache_can_be_bypassed():
@@ -359,6 +490,56 @@ async def test_credentials_in_headers_do_not_reach_the_cache(tmp_path):
     assert http.calls[0].headers["authorization"] == "Bearer top-secret-key"
     cache.close()
     assert b"top-secret-key" not in (tmp_path / "cache.sqlite").read_bytes()
+
+
+def test_expired_entries_are_deleted_not_only_ignored(tmp_path, monkeypatch):
+    path = tmp_path / "data" / "cache.sqlite"
+    cache = Cache(path, 3600)
+    cache.set("old", "a search somebody ran last week")
+    cache._db.execute("UPDATE cache SET created = created - 7200")
+    cache._db.commit()
+    cache.set("new", "v")
+    assert cache.get("old") is None
+    cache.close()
+    assert b"a search somebody ran last week" in path.read_bytes()  # still on disk for now
+
+    reopened = Cache(path, 3600)  # ... until the cache is next opened
+    assert reopened._db.execute("SELECT key FROM cache").fetchall() == [("new",)]
+
+    # A server that stays up clears them as it goes.
+    monkeypatch.setattr(cache_module, "PURGE_EVERY_WRITES", 3)
+    reopened._db.execute("UPDATE cache SET created = created - 7200")
+    reopened._db.commit()
+    for n in range(3):
+        reopened.set(f"fresh-{n}", "v")
+    keys = {row[0] for row in reopened._db.execute("SELECT key FROM cache")}
+    assert keys == {"fresh-0", "fresh-1", "fresh-2"}
+    reopened.delete("fresh-1")
+    assert reopened.get("fresh-1") is None and reopened.get("fresh-2") == "v"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file permissions")
+def test_the_cache_is_readable_by_its_owner_only(tmp_path):
+    old_mask = os.umask(0o022)  # the usual default, under which new files are world-readable
+    try:
+        path = tmp_path / "home" / ".papertrail" / "cache.sqlite"
+        Cache(path, 3600).set("k", "v")
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(path.parent.parent.stat().st_mode) == 0o700
+
+        # A file left world-readable by an earlier version is tightened when next opened.
+        path.chmod(0o644)
+        Cache(path, 3600)
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+        # A directory the user made themselves keeps the permissions they gave it.
+        shared = tmp_path / "shared"
+        shared.mkdir(mode=0o755)
+        Cache(shared / "cache.sqlite", 3600)
+        assert stat.S_IMODE(shared.stat().st_mode) == 0o755
+    finally:
+        os.umask(old_mask)
 
 
 def test_cache_expiry_and_disabled_cache():

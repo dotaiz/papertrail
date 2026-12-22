@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from papertrail.core.errors import ProviderError
+from papertrail.core.http import USER_AGENT
 from papertrail.core.text import clean_text, normalize_doi
 from papertrail.models.paper import (
     Author,
@@ -168,11 +169,15 @@ class CrossrefProvider(AcademicProvider):
     name = "crossref"
     label = "Crossref"
 
-    def _base_params(self) -> dict[str, str | int]:
-        params: dict[str, str | int] = {}
-        if self.settings.contact_email:
-            params["mailto"] = self.settings.contact_email
-        return params
+    def _headers(self) -> dict[str, str]:
+        """Crossref gives better service to clients that name a contact address.
+
+        It reads the address from the User-Agent header as well as from a "mailto"
+        parameter. The header keeps it out of URLs, and so out of logs.
+        """
+        if not self.settings.contact_email:
+            return {}
+        return {"User-Agent": f"{USER_AGENT} (mailto:{self.settings.contact_email})"}
 
     async def _fetch_page(
         self,
@@ -188,15 +193,12 @@ class CrossrefProvider(AcademicProvider):
             filter_parts.append(f"from-pub-date:{filters.year_from}-01-01")
         if filters.year_to:
             filter_parts.append(f"until-pub-date:{filters.year_to}-12-31")
-        params = self._base_params()
-        params.update(
-            {
-                "query.bibliographic": plain_query(query),
-                "rows": size,
-                "offset": offset,
-                "select": SELECT,
-            }
-        )
+        params: dict[str, str | int] = {
+            "query.bibliographic": plain_query(query),
+            "rows": size,
+            "offset": offset,
+            "select": SELECT,
+        }
         if filter_parts:
             params["filter"] = ",".join(filter_parts)
         items = await self._items(params, use_cache)
@@ -207,14 +209,11 @@ class CrossrefProvider(AcademicProvider):
         """Fetch registry metadata for several DOIs in one request. Keyed by bare DOI."""
         if not dois:
             return {}
-        params = self._base_params()
-        params.update(
-            {
-                "filter": ",".join(f"doi:{doi}" for doi in dois),
-                "rows": len(dois),
-                "select": SELECT,
-            }
-        )
+        params: dict[str, str | int] = {
+            "filter": ",".join(f"doi:{doi}" for doi in dois),
+            "rows": len(dois),
+            "select": SELECT,
+        }
         # Verification is worth waiting for: a refused lookup would leave up to 20 papers
         # unconfirmed, so this request gets more attempts than a search does.
         items = await self._items(params, use_cache, max_attempts=LOOKUP_ATTEMPTS)
@@ -224,7 +223,12 @@ class CrossrefProvider(AcademicProvider):
         self, params: dict[str, str | int], use_cache: bool, max_attempts: int | None = None
     ) -> list[dict[str, Any]]:
         _, data = await self.http.get_json(
-            self.name, API_URL, params, use_cache=use_cache, max_attempts=max_attempts
+            self.name,
+            API_URL,
+            params,
+            self._headers(),
+            use_cache=use_cache,
+            max_attempts=max_attempts,
         )
         message = data.get("message") if isinstance(data, dict) else None
         items = message.get("items") if isinstance(message, dict) else None

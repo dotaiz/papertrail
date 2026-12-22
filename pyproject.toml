@@ -34,6 +34,9 @@ dependencies = [
 mcp = ["mcp>=2.4,<3"]
 dev = [
     "pytest>=8.0",
+    # A CommonMark parser, used by the tests to check that nothing a record or a model
+    # wrote can add a link, an image or HTML to a Markdown report.
+    "markdown-it-py>=3.0",
     # Ruff's formatting and mypy's checks shift between releases. These ranges keep a new
     # release from failing CI on code nobody touched; raise them deliberately.
     "ruff>=0.17,<0.18",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from papertrail.core.cache import Cache
 from papertrail.core.config import Settings
 from papertrail.core.errors import ProviderError
 from papertrail.models.paper import EvidenceLevel, PeerReviewStatus, PublicationType
@@ -198,12 +199,18 @@ async def test_crossref_request_and_polite_pool():
     await provider.search("federated learning", FILTERS, 5)
     params = http.calls[0].url.params
     assert params["filter"] == "from-pub-date:2024-01-01,until-pub-date:2026-12-31"
-    assert params["mailto"] == "lab@example.org"
     assert params["rows"] == "5"
+    # The contact address travels in the User-Agent header, as Crossref accepts, so that
+    # it never becomes part of a URL (and so of a log line or a cache key).
+    agent = http.calls[0].headers["user-agent"]
+    assert agent.startswith("PaperTrail/") and agent.endswith("(mailto:lab@example.org)")
+    assert "lab@example.org" not in str(http.calls[0].url) and "mailto" not in params
+    await provider.lookup_dois(["10.1234/example.1"])
+    assert http.calls[1].headers["user-agent"] == agent
 
     http = make_http({"api.crossref.org": lambda request: json_response(crossref_payload([]))})
     await crossref.CrossrefProvider(http, settings_with()).search("x y", FILTERS, 5)
-    assert "mailto" not in http.calls[0].url.params
+    assert "mailto" not in http.calls[0].headers["user-agent"]
 
 
 async def test_crossref_batch_doi_lookup():
@@ -278,6 +285,23 @@ async def test_arxiv_malformed_or_hostile_xml(body):
     with pytest.raises(ProviderError) as error:
         await arxiv.ArxivProvider(http, settings_with()).search("topic words", FILTERS, 5)
     assert error.value.kind == "malformed"
+
+
+async def test_an_arxiv_answer_that_cannot_be_read_is_not_cached():
+    """arXiv answers "Rate exceeded" with status 200. Kept, it would be replayed for a day."""
+    answers = iter([httpx.Response(200, text="<html><body>Rate exceeded.</body></html>")])
+    feed = arxiv_feed([arxiv_entry(1)])
+    http = make_http(
+        {"export.arxiv.org": lambda request: next(answers, httpx.Response(200, text=feed))},
+        cache=Cache.in_memory(),
+    )
+    provider = arxiv.ArxivProvider(http, settings_with())
+    with pytest.raises(ProviderError) as error:
+        await provider.search("topic words", FILTERS, 5)
+    assert error.value.kind == "malformed"
+    assert [p.key for p in await provider.search("topic words", FILTERS, 5)] == ["arxiv:2501.00001"]
+    assert [p.key for p in await provider.search("topic words", FILTERS, 5)] == ["arxiv:2501.00001"]
+    assert len(http.calls) == 2  # the bad answer was asked for again, the good one was kept
 
 
 async def test_arxiv_empty_feed():

@@ -113,6 +113,7 @@ class ResearchAgent:
             request = request.model_copy(update={"max_results": self.settings.max_search_results})
         llm = self.llm
         calls_before = llm.calls_made if llm else 0
+        hits_before = llm.cache_hits if llm else 0
         tokens_before = (llm.input_tokens, llm.output_tokens) if llm else (0, 0)
         limitations: list[str] = []
         year_from, year_to = request.window
@@ -306,6 +307,13 @@ class ResearchAgent:
         else:
             limitations.append(
                 "Older foundational works outside the publication window were not searched."
+            )
+        reused = (llm.cache_hits - hits_before) if llm else 0
+        if reused:
+            limitations.append(
+                f"{reused} LLM answer(s) were reused from the local cache of an identical earlier "
+                "request instead of being asked for again, so the call and token counts for "
+                "this session cover only what was newly requested."
             )
 
         report = ResearchReport(

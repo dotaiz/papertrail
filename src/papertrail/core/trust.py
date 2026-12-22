@@ -25,10 +25,23 @@ TRUSTED_HOSTS: dict[str, str] = {
 
 
 def assert_trusted(url: str) -> None:
-    """Raise unless ``url`` is HTTPS and points at an allowlisted host."""
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
+    """Raise unless ``url`` is HTTPS and points at an allowlisted host.
+
+    A URL with a user name, a port, or a character no URL should contain is refused
+    as well: none of PaperTrail's own requests has one, so one that does was not
+    built the way it should have been.
+    """
+    if any(ch.isspace() or ord(ch) < 0x20 or ch == "\\" for ch in url):
+        raise UntrustedSourceError("Refusing a request URL that contains spaces or a backslash")
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        port = parts.port
+    except ValueError as exc:
+        raise UntrustedSourceError("Refusing a malformed request URL") from exc
     if parts.scheme != "https":
         raise UntrustedSourceError(f"Refusing non-HTTPS request to {host or url!r}")
     if host not in TRUSTED_HOSTS:
         raise UntrustedSourceError(f"Host {host!r} is not on the trusted source allowlist")
+    if "@" in parts.netloc or port not in (None, 443):
+        raise UntrustedSourceError(f"Refusing a request to {host!r} with a user name or a port")

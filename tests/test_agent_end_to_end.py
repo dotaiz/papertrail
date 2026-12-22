@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from papertrail.agent.research_agent import ResearchAgent
+from papertrail.core.cache import Cache
 from papertrail.core.config import Settings
 from papertrail.core.errors import LLMError
 from papertrail.core.store import SessionStore
@@ -91,6 +92,32 @@ def request(**kwargs) -> ResearchRequest:
         "min_relevance": 40,
     }
     return ResearchRequest(**(defaults | kwargs))
+
+
+async def test_a_repeated_session_reuses_llm_answers_and_says_so(tmp_path):
+    """Asking the same question again within the cache lifetime costs nothing more: the
+    prompts are the same but for a random delimiter name, which the cache key leaves out."""
+    llm = FakeLLM()
+    llm._cache = Cache.in_memory()  # build_llm gives a real provider the session's cache
+    agent = make_agent(tmp_path, llm)
+
+    first = await agent.run(request())
+    assert first.search_log.llm_calls > 5 and llm.cache_hits == 0
+    assert not any("reused from the local cache" in note for note in first.search_log.limitations)
+
+    second = await agent.run(request())
+    assert second.search_log.llm_calls == 0 and second.search_log.llm_input_tokens == 0
+    assert llm.cache_hits == first.search_log.llm_calls
+    [note] = [n for n in second.search_log.limitations if "reused from the local cache" in n]
+    assert note.startswith(f"{first.search_log.llm_calls} LLM answer(s) were reused")
+    assert [p.title for p in second.papers] == [p.title for p in first.papers]
+    assert second.synthesis.executive_summary == first.synthesis.executive_summary
+
+    # A different question is new work, and so is the same one with the cache turned off.
+    third = await agent.run(request(question="How is privacy measured?"))
+    assert third.search_log.llm_calls > 0
+    fourth = await agent.run(request(use_cache=False))
+    assert fourth.search_log.llm_calls == first.search_log.llm_calls
 
 
 async def test_full_workflow_with_llm(tmp_path):

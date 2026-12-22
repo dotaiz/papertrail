@@ -12,6 +12,10 @@ import threading
 import time
 from pathlib import Path
 
+from papertrail.core.files import make_private, make_private_dir
+
+PURGE_EVERY_WRITES = 200  # a server that stays up clears expired entries as it goes
+
 
 def cache_key(*parts: str) -> str:
     digest = hashlib.sha256()
@@ -26,14 +30,19 @@ class Cache:
         self.ttl_seconds = ttl_seconds
         self._lock = threading.Lock()
         if isinstance(path, Path):
-            path.parent.mkdir(parents=True, exist_ok=True)
+            make_private_dir(path.parent)
+            if not path.exists():
+                path.touch(mode=0o600)  # holds search queries and responses
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS cache "
             "(key TEXT PRIMARY KEY, namespace TEXT NOT NULL, value TEXT NOT NULL, "
             "created REAL NOT NULL)"
         )
-        self._db.commit()
+        self._writes = 0
+        self._purge()
+        if isinstance(path, Path):
+            make_private(path)
 
     @classmethod
     def in_memory(cls, ttl_seconds: float = 3600) -> Cache:
@@ -62,12 +71,24 @@ class Cache:
                 (key, namespace, value, time.time()),
             )
             self._db.commit()
+            self._writes += 1
+            due = self._writes % PURGE_EVERY_WRITES == 0
+        if due:
+            self._purge()
 
-    def clear(self) -> int:
+    def _purge(self) -> None:
+        """Delete entries past their lifetime. They are never read again, and they hold
+        what the user searched for, so they are not kept on disk either."""
         with self._lock:
-            cursor = self._db.execute("DELETE FROM cache")
+            self._db.execute(
+                "DELETE FROM cache WHERE created < ?", (time.time() - self.ttl_seconds,)
+            )
             self._db.commit()
-            return cursor.rowcount
+
+    def delete(self, key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM cache WHERE key = ?", (key,))
+            self._db.commit()
 
     def close(self) -> None:
         with self._lock:

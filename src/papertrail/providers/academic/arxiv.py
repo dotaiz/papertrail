@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET  # noqa: S405 - input is checked for DTDs before parsing
 
-from papertrail.core.errors import ProviderError
 from papertrail.core.text import clean_text, normalize_doi, tokenize
 from papertrail.models.paper import (
     STATED_DOI,
@@ -150,9 +149,12 @@ class ArxivProvider(AcademicProvider):
             "sortBy": "relevance",
             "sortOrder": "descending",
         }
-        _, text = await self.http.get_text(self.name, API_URL, params, use_cache=use_cache)
-        try:
-            papers = parse_feed(text)
-        except ValueError as exc:
-            raise ProviderError(self.name, "malformed", str(exc)) from exc
+        _, papers = await self.http.get_parsed(
+            self.name,
+            API_URL,
+            params,
+            parse=parse_feed,
+            what="arXiv data (an Atom feed without a DTD)",
+            use_cache=use_cache,
+        )
         return papers, (str(start + size) if len(papers) == size else None)

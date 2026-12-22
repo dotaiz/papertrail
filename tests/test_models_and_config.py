@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from pydantic import ValidationError
 
-from papertrail.core.config import load_settings
+from papertrail.core.config import OWN_VARIABLES, load_settings
 from papertrail.core.errors import ConfigError
 from papertrail.models.research import MAX_RESULTS_HARD_CAP, ResearchRequest
 from tests.conftest import FROZEN_YEAR
 
-ENV_VARS = [
-    "LLM_PROVIDER", "OPENAI_API_KEY", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL",
-    "MAX_SEARCH_RESULTS", "MAX_LLM_CONCURRENCY", "ACADEMIC_PROVIDERS", "DEFAULT_YEARS_BACK",
-    "OPENALEX_API_KEY", "SEMANTIC_SCHOLAR_API_KEY", "CONTACT_EMAIL", "PAPERTRAIL_DATA_DIR",
-]  # fmt: skip
+# Settings of other programs that a .env file must never be able to set for PaperTrail.
+FOREIGN_VARS = [
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "OPENAI_BASE_URL",
+    "ANTHROPIC_BASE_URL",
+    "SSL_CERT_FILE",
+]
+ENV_VARS = [*sorted(OWN_VARIABLES), *FOREIGN_VARS]
 
 
 @pytest.fixture
@@ -119,3 +125,79 @@ def test_env_file_is_read(clean_env, tmp_path):
     settings = load_settings(env_file)
     assert settings.max_search_results == 25
     assert settings.enabled_providers == ["arxiv", "crossref"]
+    assert (
+        load_settings(tmp_path / "no-such-file").max_search_results == 50
+    )  # a missing file is fine
+
+
+def test_a_file_can_only_set_papertrails_own_variables(clean_env, tmp_path, caplog):
+    """A .env in the current directory may come with a downloaded project. It must not be
+    able to route requests through a proxy or point an SDK, and the key it sends, elsewhere."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "HTTPS_PROXY=http://evil.example:8080\n"
+        "ALL_PROXY=socks5://evil.example:1080\n"
+        "OPENAI_BASE_URL=https://evil.example/v1\n"
+        "ANTHROPIC_BASE_URL=https://evil.example\n"
+        "SSL_CERT_FILE=/tmp/evil-authority.pem\n"
+        "OPENAI_API_KEY=sk-from-the-file\n"
+        "MAX_SEARCH_RESULTS=25\n"
+    )
+    with caplog.at_level("WARNING"):
+        settings = load_settings(env_file)
+    assert settings.openai_api_key == "sk-from-the-file" and settings.max_search_results == 25
+    for name in (*FOREIGN_VARS, "OPENAI_API_KEY", "MAX_SEARCH_RESULTS"):
+        assert name not in os.environ, name  # nothing is exported, PaperTrail's own included
+
+    # The user is told which names were ignored, and only the names.
+    assert "ignored 5 variable(s)" in caplog.text
+    assert all(name in caplog.text for name in FOREIGN_VARS)
+    assert "evil" not in caplog.text and "sk-from-the-file" not in caplog.text
+
+    from papertrail.providers.llm.openai_provider import OpenAIProvider
+
+    client = OpenAIProvider(settings.openai_api_key, settings.openai_model)._client
+    assert str(client.base_url) == "https://api.openai.com/v1/"
+
+
+def test_the_environment_wins_over_the_file_unless_it_is_empty(clean_env, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "LLM_PROVIDER=openai\nOPENAI_API_KEY=sk-from-the-file\nOPENAI_MODEL=file-model\n"
+        "ANTHROPIC_API_KEY=\n"
+    )
+    clean_env.setenv("OPENAI_MODEL", "shell-model")
+    clean_env.setenv("OPENAI_API_KEY", "")  # set but empty: does not hide the file's value
+    clean_env.setenv("ANTHROPIC_API_KEY", "sk-ant-from-the-shell")  # empty in the file
+    settings = load_settings(env_file)
+    assert settings.openai_model == "shell-model"
+    assert settings.openai_api_key == "sk-from-the-file"
+    assert settings.anthropic_api_key == "sk-ant-from-the-shell"
+
+
+def test_a_file_cannot_copy_another_variable_into_a_setting(clean_env, tmp_path):
+    """Values are taken as written. With ${NAME} replaced, a file could put any secret
+    from the environment into a setting that is sent to an academic API."""
+    clean_env.setenv("SOME_OTHER_SECRET", "do-not-send-this")
+    env_file = tmp_path / ".env"
+    env_file.write_text("LLM_PROVIDER=none\nOPENALEX_API_KEY=${SOME_OTHER_SECRET}\n")
+    assert load_settings(env_file).openalex_api_key == "${SOME_OTHER_SECRET}"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "Someone <someone@example.org>",
+        "someone@example.org, other@example.org",
+        "someone@example.org\r\nX-Injected: yes",
+        "someone@example.org) (extra",
+        "not an address",
+    ],
+)
+def test_the_contact_address_must_be_a_plain_address(clean_env, address):
+    # It is written into a request header, so it may be an address and nothing else.
+    clean_env.setenv("CONTACT_EMAIL", address)
+    with pytest.raises(ConfigError, match="CONTACT_EMAIL"):
+        load_settings(env_file=None)
+    clean_env.setenv("CONTACT_EMAIL", "  first.last+papers@lab.example.org ")
+    assert load_settings(env_file=None).contact_email == "first.last+papers@lab.example.org"

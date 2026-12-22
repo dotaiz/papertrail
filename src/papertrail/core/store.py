@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
+from papertrail.core.files import make_private_dir, write_private
 from papertrail.models.research import ResearchReport
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -32,9 +33,9 @@ class SessionStore:
         return self._dir / f"{session_id}.json"
 
     def save(self, report: ResearchReport) -> Path:
-        self._dir.mkdir(parents=True, exist_ok=True)
+        make_private_dir(self._dir)
         path = self._path(report.id)
-        path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        write_private(path, report.model_dump_json(indent=2))
         return path
 
     def load(self, session_id: str) -> ResearchReport | None:
@@ -45,9 +46,12 @@ class SessionStore:
         if not path.is_file():
             return None
         try:
-            return ResearchReport.model_validate_json(path.read_text(encoding="utf-8"))
-        except (ValidationError, OSError):
+            report = ResearchReport.model_validate_json(path.read_text(encoding="utf-8"))
+        except (ValidationError, OSError, ValueError):
             return None
+        # The id inside the file is used in export file names. A file whose content
+        # claims another id (copied in from elsewhere, or edited) is not a session.
+        return report if report.id == session_id else None
 
     def delete(self, session_id: str) -> bool:
         try:

@@ -277,7 +277,7 @@ def http_url(value: object) -> str | None:
     url = _HIDDEN_RE.sub("", value).strip()
     if not url or len(url) > MAX_URL_CHARS:
         return None
-    url = quote(url, safe="-._~:/?#[]@!$&*+,;=%")
+    url = quote(url, safe="-._~:/?#@!$&*+,;=%")
     try:
         parts = urlsplit(url)
         host = parts.hostname
