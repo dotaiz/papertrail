@@ -288,8 +288,11 @@ def test_page_and_static_assets_are_served_with_security_headers(client):
     )
     assert page.headers["content-security-policy"].startswith("default-src 'self'")
     assert page.headers["x-content-type-options"] == "nosniff"
-    assert client.get("/static/app.js").status_code == 200
-    assert client.get("/static/style.css").status_code == 200
+    assert "AI model for this session" in page.text and 'id="llm-provider"' in page.text
+    for asset in ("/static/app.js", "/static/style.css"):
+        served = client.get(asset)
+        # revalidated on every load: a new page must never run with an old script
+        assert served.status_code == 200 and served.headers["cache-control"] == "no-cache"
     assert client.get("/static/favicon.svg").headers["content-type"].startswith("image/svg")
     assert "<script>" not in page.text and "onclick=" not in page.text  # CSP-compatible
     for path in ("/docs", "/redoc", "/openapi.json"):

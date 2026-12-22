@@ -19,6 +19,7 @@ from typing import Any
 
 from papertrail.agent.research_agent import ResearchAgent
 from papertrail.core.config import Settings
+from papertrail.core.errors import PaperTrailError
 from papertrail.core.store import SessionStore
 from papertrail.core.text import find_injection_markers
 from papertrail.models.paper import ImpactLevel
@@ -108,6 +109,7 @@ async def research_topic_tool(
 def build_server(settings: Settings, agent: ResearchAgent | None = None) -> Any:
     try:
         from mcp.server.mcpserver import MCPServer
+        from mcp.server.mcpserver.exceptions import ToolError
         from mcp.types import ToolAnnotations
     except ImportError as exc:  # pragma: no cover - depends on the optional extra
         raise SystemExit(
@@ -160,9 +162,14 @@ def build_server(settings: Settings, agent: ResearchAgent | None = None) -> Any:
         if running.locked():
             return BUSY
         async with running:
-            return await research_topic_tool(
-                agent, topic, question, years_back, max_results, min_impact
-            )
+            try:
+                return await research_topic_tool(
+                    agent, topic, question, years_back, max_results, min_impact
+                )
+            except PaperTrailError as exc:
+                # PaperTrail's own messages are written for the user (a model that does
+                # not exist, a missing key): pass them on instead of a bare failure.
+                raise ToolError(str(exc)) from exc
 
     return server
 

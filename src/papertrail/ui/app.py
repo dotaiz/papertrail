@@ -232,6 +232,10 @@ def create_app(
                 status_code=415,
             )
         response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            # Ask before reusing a stored copy, so that after an update the browser
+            # never pairs a new page with an old script or stylesheet.
+            response.headers["Cache-Control"] = "no-cache"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (

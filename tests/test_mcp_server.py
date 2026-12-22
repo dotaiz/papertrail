@@ -14,6 +14,7 @@ pytest.importorskip("mcp")
 
 from papertrail.agent.research_agent import ResearchAgent  # noqa: E402
 from papertrail.core.config import Settings  # noqa: E402
+from papertrail.core.errors import LLMError  # noqa: E402
 from papertrail.core.store import SessionStore  # noqa: E402
 from papertrail.tools.mcp_server import (  # noqa: E402
     BUSY,
@@ -131,6 +132,24 @@ async def test_only_one_research_session_runs_at_a_time(tmp_path):
     again = await server.call_tool("research_topic", arguments)
     assert again.content[0].text.startswith("# PaperTrail research report")
     assert llm.calls_made == 2 * calls_for_one and len(SessionStore(tmp_path).list()) == 2
+
+
+async def test_a_model_that_does_not_exist_is_reported_to_the_assistant_in_words(tmp_path):
+    missing = LLMError("model", "Anthropic model 'claude-typo' was not found. Choose another.")
+    agent = make_agent(tmp_path, llm=FakeLLM(fail={"TopicAnalysisOutput": missing}))
+    server = build_server(agent.settings, agent)
+    arguments = {"topic": TOPIC, "max_results": 3}
+    try:
+        result = await server.call_tool("research_topic", arguments)
+        said = result.content[0].text
+    except Exception as exc:  # older SDKs raise the tool error to the caller instead
+        said = str(exc)
+    assert "'claude-typo' was not found" in said
+    assert SessionStore(tmp_path).list() == []
+    # The server goes on working, and the next session is not blocked by the failed one.
+    agent.llm = FakeLLM()
+    again = await server.call_tool("research_topic", arguments)
+    assert again.content[0].text.startswith("# PaperTrail research report")
 
 
 async def test_tool_arguments_are_held_to_the_same_limits_as_everywhere_else(tmp_path):
