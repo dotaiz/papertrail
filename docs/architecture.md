@@ -58,6 +58,7 @@ To keep cost bounded, candidates are first ranked by a cheap keyword estimate an
 |---|---|---|
 | DOI found in Crossref (batch lookup) | Compare title, year and first author | `verified`, `partially-verified` (author differs) or `conflict` (title or year differs) |
 | DOI not in Crossref | Look it up in DataCite and compare | as above |
+| The DOI is a preprint's and is older than the record's year | The record describes the later published version | `partially-verified`, with a note |
 | DOI in neither | Ask the doi.org handle service whether it is registered | `partially-verified` if registered, `conflict` if not |
 | Record came from Crossref, or is an arXiv record with an arXiv ID | The record is the registry's own | `verified` |
 | No DOI, found by two or more sources | Agreement between sources | `partially-verified` |

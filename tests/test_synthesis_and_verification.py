@@ -277,3 +277,37 @@ async def test_registry_outage_is_reported_not_hidden():
     assert any("Crossref DOI verification was incomplete" in note for note in limitations)
     assert paper.verification.status is VerificationStatus.UNVERIFIED
     assert "could not be checked" in paper.verification.issues[0]
+
+
+async def test_preprint_doi_older_than_the_published_year_is_not_a_conflict():
+    datacite = lambda request: json_response({"data": {"attributes": {  # noqa: E731
+        "titles": [{"title": "Example cross learning for medical image segmentation"}],
+        "publicationYear": 2022,
+        "creators": [{"name": "Example, Ada"}],
+    }}})  # fmt: skip
+    published = make_paper(
+        "Example cross learning for medical image segmentation",
+        doi="10.48550/arxiv.2204.00001",
+        year=2024,
+    )
+    await verify([published], registry_http(datacite=datacite))
+    assert published.verification.status is VerificationStatus.PARTIAL
+    assert "earlier preprint version (2022)" in published.verification.issues[0]
+
+    # Crossref posted-content (bioRxiv-style) DOIs get the same treatment...
+    preprint_item = crossref_item(1, type="posted-content", issued={"date-parts": [[2022, 5]]})
+    later = make_paper(
+        "Example study 1 of federated learning in medical imaging",
+        doi="10.1234/example.1",
+        year=2025,
+    )
+    # ...but a registry year that is LATER than the record is still a conflict.
+    future_item = crossref_item(2, issued={"date-parts": [[2029, 1]]})
+    wrong = make_paper(
+        "Example study 2 of federated learning in medical imaging",
+        doi="10.1234/example.2",
+        year=2025,
+    )
+    await verify([later, wrong], registry_http([preprint_item, future_item]))
+    assert later.verification.status is VerificationStatus.PARTIAL
+    assert wrong.verification.status is VerificationStatus.CONFLICT

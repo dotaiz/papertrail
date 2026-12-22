@@ -11,20 +11,22 @@ PaperTrail separates three kinds of evidence. This page records which applies to
 | Integration | Live | Mocked tests | Notes |
 |---|---|---|---|
 | OpenAlex search | Yes | Yes | Keyless. Also used live for the older-works search. |
-| Crossref search and DOI batch lookup | Yes | Yes | Public pool, no `mailto`. |
+| Crossref search and DOI batch lookup | Yes | Yes | |
 | arXiv search | Yes | Yes | |
 | Europe PMC search | Yes | Yes | |
 | DataCite DOI lookup | Yes | Yes | Verified arXiv DOIs during live sessions. |
 | doi.org handle lookup | Yes | Yes | Live test confirms an unregistered DOI is reported as a conflict. |
 | Semantic Scholar search | **No** | Yes | Keyless requests returned HTTP 429 on every attempt; no key was available. Response parsing follows the public API documentation. |
 | OpenAI (`gpt-5.4-mini`, Responses API structured output) | Yes | Yes (stubbed client) | Full sessions run end to end. |
-| Anthropic (`claude-opus-5-5`, structured output, refusal fallback) | **No** | Yes (stubbed client) | No Anthropic key was available. Request shape and error handling are tested against a stub of the SDK client only. |
-| OpenAlex with an API key | **No** | Yes | Header handling is tested with a mock only. |
+| Anthropic (`claude-opus-5-5`, structured output, refusal fallback) | Yes | Yes (stubbed client) | One full 5-paper session ran end to end (9 calls: topic analysis, scoring, summaries, synthesis, gap analysis), and the API accepted the refusal-fallback option. No refusal occurred, so the fallback itself has not been seen in action. |
+| OpenAlex with an API key | Yes | Yes | |
+| Crossref with a contact address (`mailto`) | Yes | Yes | |
 
 ## End-to-end workflows
 
 | Workflow | Evidence |
 |---|---|
+| Command line, full session with Anthropic | Live. One 5-paper session, about two and a half minutes. |
 | Command line, full session with OpenAI | Live. Several sessions of 8 to 12 papers: about 250 records retrieved from four sources, de-duplicated, scored, verified, summarised, synthesised and exported to all four formats. |
 | Command line, search-only mode (no LLM) | Live. |
 | Web interface, default settings (2 years, 50 papers) | Live, driven through the real page in headless Chrome: the form was filled in and submitted, progress arrived over the event stream, and all four result tabs rendered. 746 records retrieved from OpenAlex, Crossref and arXiv (Europe PMC was skipped as off-topic for a software-engineering question), 561 unique works, 116 scored, 50 selected; 45 verified and 5 unverified for lack of a DOI; 49 abstracts summarised; full synthesis; 25 LLM calls with no failures, refusals or truncation; about 3 minutes. The browser console showed no script errors. |
@@ -35,11 +37,11 @@ PaperTrail separates three kinds of evidence. This page records which applies to
 
 ## Automated tests
 
-The default `pytest` run contains 171 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
+The default `pytest` run contains 172 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
 
 Library versions used for all of the above: openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168, mcp 2.4. Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these.
 
-`pytest -m live` runs 7 further tests against the real services: one search per academic source, DOI verification against the real registries, and one structured LLM call. On 22 December 2026, 6 passed and 1 (Semantic Scholar) was skipped for lack of a key.
+`pytest -m live` runs 7 further tests against the real services: one search per academic source, DOI verification against the real registries, and one structured LLM call. On 22 December 2026, 6 passed and 1 (Semantic Scholar) was skipped for lack of a key; the LLM test passed with OpenAI and again with Anthropic.
 
 ## Not covered
 

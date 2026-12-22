@@ -64,4 +64,4 @@ What PaperTrail is required to do, and where each requirement is implemented. Th
 - General web search.
 - Citation-graph exploration.
 - A hosted or multi-user deployment.
-- Live validation of the Anthropic and Semantic Scholar integrations (see `validation.md`).
+- Live validation of the Semantic Scholar integration (see `validation.md`).

@@ -207,7 +207,7 @@ Both providers sit behind one small interface and return schema-validated struct
 | Provider | Default model | Status |
 |---|---|---|
 | OpenAI | `gpt-5.4-mini` | Tested live end to end |
-| Anthropic | `claude-opus-5-5` | Implemented against the official SDK; covered by tests with a stubbed client only. **Not yet tested against the live API.** |
+| Anthropic | `claude-opus-5-5` | Tested live end to end |
 
 With Anthropic, PaperTrail asks the API to retry a declined request on a fallback model (Anthropic's server-side fallback beta). Set `ANTHROPIC_REFUSAL_FALLBACK=false` to turn that off.
 
@@ -307,7 +307,7 @@ See [`SECURITY.md`](SECURITY.md) for the threat model and how to report a vulner
 - **Research gaps are hypotheses** drawn from a small sample.
 - **Citation counts** come from one source per paper and differ between sources.
 - **Older background works** are found through OpenAlex only, by citation count.
-- **Anthropic and Semantic Scholar** have not been tested against the live services yet.
+- **Semantic Scholar** has not been tested against the live service yet.
 - **One session at a time** in the web interface.
 
 Always check the original publication before citing it.
@@ -317,7 +317,7 @@ Always check the original publication before citing it.
 - Read open-access full text where licences allow, with section-level evidence.
 - Citation-graph exploration (what a paper cites and what cites it).
 - More sources: CORE, DBLP, PubMed E-utilities directly, Unpaywall for open-access links.
-- Live validation of the Anthropic and Semantic Scholar integrations.
+- Live validation of the Semantic Scholar integration.
 - RIS and CSL-JSON exports; Zotero integration.
 - Follow-up questions about a saved session.
 - Optional general web search, clearly separated from academic sources.

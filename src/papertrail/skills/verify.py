@@ -18,7 +18,13 @@ from urllib.parse import quote
 from papertrail.core.errors import PaperTrailError
 from papertrail.core.http import HttpClient
 from papertrail.core.text import clean_text, normalize_title, title_similarity
-from papertrail.models.paper import Author, Paper, Verification, VerificationStatus
+from papertrail.models.paper import (
+    Author,
+    Paper,
+    PublicationType,
+    Verification,
+    VerificationStatus,
+)
 from papertrail.providers.academic.crossref import CrossrefProvider
 
 BATCH_SIZE = 20
@@ -37,9 +43,11 @@ def _same_person(a: str, b: str) -> bool:
 def compare_with_registry(paper: Paper, registry: Paper, agency: str = "Crossref") -> Verification:
     """Compare a retrieved paper with the registry record for its DOI.
 
-    A different title or publication year is a conflict. A differently recorded
-    first author only lowers the result to "partially verified", because name
-    conventions vary too much between registries to treat it as an error.
+    A different title or publication year is a conflict, with one exception: a
+    preprint DOI that is older than the record's year means the record describes
+    the later published version, which is "partially verified". A differently
+    recorded first author also only lowers the result to "partially verified",
+    because name conventions vary too much between registries to treat it as an error.
     """
     result = Verification(checks=[f"DOI found in {agency} registry"])
     if title_similarity(paper.title, registry.title) < TITLE_MATCH_THRESHOLD:
@@ -51,10 +59,18 @@ def compare_with_registry(paper: Paper, registry: Paper, agency: str = "Crossref
     result.checks.append("Title matches registry record")
     result.status = VerificationStatus.VERIFIED
     if paper.year and registry.year and abs(paper.year - registry.year) > 1:
-        result.status = VerificationStatus.CONFLICT
-        result.issues.append(
-            f"Publication year differs from {agency} ({paper.year} here, {registry.year} there)"
-        )
+        if registry.year < paper.year and _is_preprint_record(registry, agency):
+            # The DOI names an earlier preprint; the record describes the later publication.
+            result.status = VerificationStatus.PARTIAL
+            result.issues.append(
+                f"The DOI identifies an earlier preprint version ({registry.year}); this record "
+                f"gives {paper.year}, probably the year of the later published version"
+            )
+        else:
+            result.status = VerificationStatus.CONFLICT
+            result.issues.append(
+                f"Publication year differs from {agency} ({paper.year} here, {registry.year} there)"
+            )
     elif paper.year and registry.year:
         result.checks.append("Publication year matches registry record")
     if (
@@ -66,6 +82,11 @@ def compare_with_registry(paper: Paper, registry: Paper, agency: str = "Crossref
         if result.status is VerificationStatus.VERIFIED:
             result.status = VerificationStatus.PARTIAL
     return result
+
+
+def _is_preprint_record(registry: Paper, agency: str) -> bool:
+    """DataCite registers repository deposits (arXiv, Zenodo); Crossref marks posted content."""
+    return agency == "DataCite" or registry.publication_type is PublicationType.PREPRINT
 
 
 async def _datacite_record(http: HttpClient, doi: str, use_cache: bool) -> Paper | None:
