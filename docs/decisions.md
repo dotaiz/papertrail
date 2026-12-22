@@ -121,3 +121,11 @@ Statements in the synthesis are stored as text plus a list of cited papers. The 
 The model decides most of what a session costs, and the first versions fixed it in `.env`, so trying a cheaper model meant editing a file and restarting. The request now carries an optional provider and model, and the web page and the command line both offer the choice.
 
 Three limits were kept on purpose. Keys are never entered on the page: it is told only whether each key is configured, so the page stays unable to read or change a secret. A provider can be chosen only if its key is already configured, and the server checks that, not the page. And the list of suggestions holds only models that were run against the live service, each labelled with what was checked; other names can be typed, but the list does not vouch for them. A name the provider does not know used to fail call after call and end in a search-only report; it now stops the session at the first call with the provider's answer. The MCP tools do not accept a model, so an assistant cannot move a session to a costlier one.
+
+## 28. The page shows one thing at a time
+
+The first page stacked everything in one column: the form, the progress list, the results and the saved sessions. With a session open, the form still filled the first screen and the saved sessions sat below fifty papers.
+
+The page now has a sidebar with the saved sessions and a main column that shows one of three things: the form, the progress of the session being run, or one session's results. Progress is drawn from the `stage` each event already carried, as a row of stages; a stage a session leaves out is shown as skipped, and a stage the page does not know is added where it arrives, so a new skill does not need a change to the page. On a paper, the few states a reader should not miss (verified, preprint, high impact, open access, retracted) are coloured labels, and the rest is one quiet line.
+
+Two constraints shaped the details. The content security policy allows no inline styles, so the score ring and the bars get their value through the element's style object, which the policy permits, and everything else is in the stylesheet. And the page loads nothing from other sites, so it uses the fonts the computer already has: a serif for titles and the system face for controls.

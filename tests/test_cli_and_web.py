@@ -289,6 +289,10 @@ def test_page_and_static_assets_are_served_with_security_headers(client):
     assert page.headers["content-security-policy"].startswith("default-src 'self'")
     assert page.headers["x-content-type-options"] == "nosniff"
     assert "AI model for this session" in page.text and 'id="llm-provider"' in page.text
+    # the parts the page's script fills in: saved sessions, progress stages, results
+    for part in ("new-research", "session-list", "progress-steps", "results-stats", "top-list"):
+        assert f'id="{part}"' in page.text, part
+    assert "style=" not in page.text  # the content security policy would block it
     for asset in ("/static/app.js", "/static/style.css"):
         served = client.get(asset)
         # revalidated on every load: a new page must never run with an old script

@@ -1,45 +1,81 @@
+<div align="center">
+
+<img src="src/papertrail/ui/static/favicon.svg" width="72" height="72" alt="">
+
 # PaperTrail
 
 **Follow the evidence. Discover the research.**
 
-PaperTrail is an open-source research assistant that runs on your own machine. Give it a topic and it searches trusted academic databases, removes duplicates, checks every DOI against a registry, scores each paper against your question with a visible rubric, summarises the abstracts, and writes a cited overview of the literature, organised by year.
+An open-source research assistant that runs on your own machine. Give it a topic and it finds the papers,<br/>
+checks that they exist, ranks them against your question and writes a cited overview of the field.
 
-It is built to be trusted rather than impressive: every paper comes from a real API response, every claim in the overview points at a paper in the list, and anything PaperTrail could not check is labelled as such.
+![Python 3.11 to 3.15](https://img.shields.io/badge/python-3.11%20to%203.15-3776ab)
+![License: MIT](https://img.shields.io/badge/license-MIT-2f6fd0)
+![Tested on macOS and Linux](https://img.shields.io/badge/tested%20on-macOS%20%7C%20Linux-2f6fd0)
 
-![PaperTrail web interface showing ranked, verified papers for a research topic](docs/images/web-ui.png)
+[Quick start](#quick-start) ·
+[What it does](#what-it-does) ·
+[Web interface](#using-the-web-interface) ·
+[Command line](#using-the-command-line) ·
+[What a session costs](#llm-providers-and-what-a-session-costs) ·
+[Limitations](#limitations)
+
+</div>
+
+![A PaperTrail session in the web interface: saved sessions on the left, and for the open session its counts, a "Where to start" list and the ranked papers](docs/images/web-ui.png)
+
+PaperTrail is built to be trusted rather than impressive. Every paper comes from a real API response, every claim in the overview points at a paper in the list, and anything PaperTrail could not check is labelled as such.
 
 ## Contents
 
-- [Who it is for, and why](#who-it-is-for-and-why)
-- [What it does](#what-it-does)
-- [Quick start](#quick-start)
-- [Configuration](#configuration)
-- [Using the web interface](#using-the-web-interface)
-- [Using the command line](#using-the-command-line)
-- [How relevance scores work](#how-relevance-scores-work)
-- [Impact signals: finding the well-regarded papers](#impact-signals-finding-the-well-regarded-papers)
-- [How PaperTrail avoids making things up](#how-papertrail-avoids-making-things-up)
-- [Academic sources](#academic-sources)
-- [LLM providers and what a session costs](#llm-providers-and-what-a-session-costs)
-- [Exports](#exports)
-- [Architecture](#architecture)
-- [Optional: MCP server](#optional-mcp-server)
-- [Development and testing](#development-and-testing)
-- [Troubleshooting](#troubleshooting)
-- [Security](#security)
-- [Academic integrity and responsible use](#academic-integrity-and-responsible-use)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
+**Start here:** [Who it is for, and why](#who-it-is-for-and-why) · [At a glance](#at-a-glance) · [What it does](#what-it-does) · [Quick start](#quick-start) · [Example workflows](#example-workflows) · [Example output](#example-output)
+
+**Using it:** [Web interface](#using-the-web-interface) · [Command line](#using-the-command-line) · [Configuration](#configuration) · [Exports](#exports) · [Troubleshooting](#troubleshooting)
+
+**How it works:** [Relevance scores](#how-relevance-scores-work) · [Impact signals](#impact-signals-finding-the-well-regarded-papers) · [How it avoids making things up](#how-papertrail-avoids-making-things-up) · [Academic sources](#academic-sources) · [LLM providers and cost](#llm-providers-and-what-a-session-costs) · [Architecture](#architecture) · [MCP server](#optional-mcp-server)
+
+**Before you rely on it:** [Security](#security) · [Academic integrity](#academic-integrity-and-responsible-use) · [Limitations](#limitations)
+
+**The project:** [Development and testing](#development-and-testing) · [Documentation](#documentation) · [Roadmap](#roadmap) · [Contributing](#contributing) · [License](#license)
 
 ## Who it is for, and why
 
 PaperTrail is for people who read research for a living or are learning to: PhD students starting a literature review, researchers moving into a neighbouring field, and engineers or analysts who need to know what has actually been published on a question.
 
-General-purpose chatbots are quick at this and often wrong. They invent references, blur what a paper found with what they guess it found, and give no account of where they looked. PaperTrail makes the opposite trade. It is slower and narrower, but every paper is a real record from an academic database, every summary is tied to an abstract you can read, and every search tells you what it covered and what it missed. It gives you a place to start reading. It does not do the reading for you.
+General-purpose chatbots are quick at this and often wrong. They invent references, blur what a paper found with what they guess it found, and give no account of where they looked. PaperTrail makes the opposite trade. It is slower and narrower, but every paper is a real record from an academic database, every summary is tied to an abstract you can read, and every search tells you what it covered and what it missed.
+
+You do not need to be a software engineer to use it. If you can paste a few commands into a terminal, you can run it.
+
+## At a glance
+
+| | |
+|---|---|
+| **Real papers only** | Titles, authors, venues, DOIs and citation counts are copied from OpenAlex, Crossref, arXiv and Europe PMC. The language model never writes bibliographic data. |
+| **Checked citations** | Each DOI is looked up in Crossref or DataCite and the title, year and first author are compared. Retractions are flagged. |
+| **Relevance you can read** | A score from 0 to 100 with a four-part breakdown and a written reason for every paper. |
+| **Impact kept separate** | How well cited a paper and its venue are, shown beside the relevance score and never mixed into it. |
+| **A cited overview** | Themes, year-by-year evolution, agreements, disagreements and possible gaps. Each statement cites papers from the list and is marked as reported, synthesized or inferred. |
+| **An honest search record** | The queries used, what each source returned, how many candidates were assessed, and what the search could not cover. |
+| **Yours to keep** | Sessions are saved on your machine and export as Markdown, CSV, JSON and BibTeX. |
+| **Private by design** | It runs locally with no account and no telemetry. Search queries go to the academic databases. Your topic and the titles and abstracts found go to the LLM provider you choose, and to nobody else. |
+| **Free to try** | Searching, de-duplication, verification and export need no API key. An OpenAI or Anthropic key adds summaries and the overview. |
+
+By default a session looks at the **past two years** and returns **up to 50 papers**. PaperTrail asks you for both before it starts, and 50 is the most it returns.
 
 ## What it does
+
+```mermaid
+flowchart LR
+    T[Your topic<br/>and question] --> U[Understand it<br/>and plan queries]
+    U --> S[Search the<br/>academic databases]
+    S --> D[Merge<br/>duplicates]
+    D --> R[Score relevance<br/>0 to 100]
+    R --> I[Add impact<br/>signals]
+    I --> V[Verify DOIs]
+    V --> A[Summarise<br/>abstracts]
+    A --> O[Write the<br/>cited overview]
+    O --> X[Report<br/>and exports]
+```
 
 1. **Asks two questions first:** how far back to look (default: the past 2 years) and how many papers you want (up to 50).
 2. **Understands the topic.** An LLM turns your topic into key concepts, synonyms, a scope statement and up to five search queries.
@@ -54,27 +90,32 @@ General-purpose chatbots are quick at this and often wrong. They invent referenc
 
 Results are grouped by publication year, newest first, and ranked by relevance within each year. A separate view lists the most relevant papers overall.
 
-A complete report from a real session is in [`examples/sample-report.md`](examples/sample-report.md).
-
 ## Quick start
 
-You need:
+### What you need
 
-- **Python 3.11 or newer.** `python3 --version` shows what you have; [python.org](https://www.python.org/downloads/) has installers.
-- **Git**, to download the code.
-- **An internet connection.** The academic databases need no account and no key.
-- **An API key from OpenAI or Anthropic**, if you want summaries and the written overview. This part is optional and costs money per session; see [what a session costs](#llm-providers-and-what-a-session-costs).
+| | |
+|---|---|
+| **Python 3.11 or newer** | `python3 --version` shows what you have; [python.org](https://www.python.org/downloads/) has installers. |
+| **Git** | To download the code. |
+| **An internet connection** | The academic databases need no account and no key. |
+| **An OpenAI or Anthropic API key** (optional) | For summaries and the written overview. It costs money per session; see [what a session costs](#llm-providers-and-what-a-session-costs). |
+
+### Install and run
 
 ```bash
+# 1. Download the code and install it into its own environment
 git clone <repository-url> papertrail
 cd papertrail
-
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e .
 
+# 2. Add your key (skip this step to use search-only mode)
 cp .env.example .env               # then open .env and add your OpenAI or Anthropic key
 papertrail check                   # tests your setup with one small request per service
+
+# 3. Start it
 papertrail serve --open            # starts the web page and opens it in your browser
 ```
 
@@ -86,9 +127,145 @@ Or stay in the terminal:
 papertrail research "federated learning in medical imaging"
 ```
 
-No API key yet? PaperTrail still works in **search-only mode**: it finds, de-duplicates, verifies and exports papers and estimates relevance from keyword overlap. It writes summaries and the literature overview only when an LLM key is configured.
+**No API key yet?** PaperTrail still works in **search-only mode**: it finds, de-duplicates, verifies and exports papers and estimates relevance from keyword overlap. It writes summaries and the literature overview only when an LLM key is configured.
 
-PaperTrail is installed from the folder you cloned. Do not run `pip install papertrail`: the package with that name on PyPI is an unrelated project.
+> PaperTrail is installed from the folder you cloned. Do not run `pip install papertrail`: the package with that name on PyPI is an unrelated project.
+
+## Example workflows
+
+**Starting a literature review.** Ask a focused question, keep the default two years, and read the overview first.
+
+```bash
+papertrail research "retrieval-augmented generation for clinical question answering" \
+    --question "How is hallucination measured and reduced?" --max-results 15 --yes
+```
+
+Open the Markdown report in `./papertrail_output`, start with "Where to start" and the recommended reading order, then use the search record to describe how you searched.
+
+**Finding the well-regarded work in a field you do not know.** Look further back and keep only published papers with high impact.
+
+```bash
+papertrail research "graph neural networks for drug discovery" \
+    --years-back 5 --max-results 20 --min-impact high --exclude-preprints --yes
+```
+
+**A free first look.** Search-only mode needs no key and takes well under a minute. Use it to see whether a topic has enough recent work to be worth a full session.
+
+```bash
+papertrail research "solid-state electrolytes for sodium-ion batteries" --provider none --yes
+```
+
+**A cheaper full session.** The model decides most of the cost. Pick a smaller one for a single session, on the page or on the command line.
+
+```bash
+papertrail research "wearable sensors for early detection of atrial fibrillation" \
+    --max-results 5 --provider anthropic --model claude-haiku-5-5 --yes
+```
+
+**Only the reference list.** Choose the export formats and where they go.
+
+```bash
+papertrail research "federated learning in medical imaging" --format md,bib --output-dir ./reports --yes
+```
+
+## Example output
+
+**Verified, from a real session.** [`examples/sample-report.md`](examples/sample-report.md) is a complete report exactly as PaperTrail wrote it on 22 December 2026 for the first command above: 315 records retrieved, 237 unique works, 70 assessed, 15 selected. Its first rows:
+
+| # | Relevance | Impact | Year | Title | Verification |
+|---|---:|---|---|---|---|
+| [1] | 99/100 | Too early to tell | 2026 | Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization | verified |
+| [2] | 96/100 | High impact | 2026 | Improving Reliability and Explainability of Medical Question Answering Through Atomic Fact-Checking in Retrieval-Augmented Large Language Models: Creation and Validation Study | verified |
+| [3] | 95/100 | Moderate impact | 2026 | Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD | verified |
+| [8] | 87/100 | Exceptional impact | 2024 | Benchmarking Retrieval-Augmented Generation for Medicine | verified |
+
+What "verified" covers: the bibliographic data is what the academic APIs returned, and each DOI was checked against a registry during the run. The summaries, the reasons and the overview were written by a language model from abstracts only, and nobody has checked them against the full papers. [`examples/README.md`](examples/README.md) says exactly how the file was produced. The screenshots of results on this page show that same session.
+
+## Using the web interface
+
+```bash
+papertrail serve            # http://127.0.0.1:8765
+papertrail serve --open     # the same, and opens the page in your browser
+papertrail serve --port 9000
+```
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/web-ui-start.png" alt="The form for a new session: topic, question, scope of the search and the AI model"></td>
+    <td width="50%"><img src="docs/images/web-ui-paper.png" alt="One paper opened: score, badges, the reason it matches, summary, key findings and score breakdown"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Starting a session</sub></td>
+    <td align="center"><sub>One paper, opened</sub></td>
+  </tr>
+</table>
+
+**Starting a session.** The page asks for your topic, an optional specific question, how far back to look and how many papers you want. Under **More filters** you can set exact years, a minimum relevance score, a minimum impact level or citation count, publication types, sources, preprint handling and open access only.
+
+**AI model for this session** sits beside the scope of the search, because together they decide what a session costs:
+
+- **Provider** offers Anthropic and OpenAI. One whose key is not configured is greyed out, and a small label says for each whether its key was found. The page only learns *whether* a key is set, never the key; keys are added in `.env`, not on the page.
+- **Model** lists the models PaperTrail was tested with, each with what was checked and roughly what a session cost. **Another model…** lets you type any name your key can use. A name the provider does not know stops the session at once with a message, before anything is searched.
+- **None: search only** runs a session without any AI, free, even when a key is configured.
+
+The choice applies to the session you start and is remembered by your browser. What `.env` configures stays the default.
+
+**While it runs.** The form gives way to the session's progress: the stages light up one by one (understand, search, merge, score, verify and so on), with a clock and every step so far. A stage a session does not need, such as the summaries in search-only mode, is shown struck through.
+
+**The results.** The header gives five counts for the session (papers, highly relevant, verified, high impact, open access) and the four export buttons. Below it, four tabs:
+
+- **Most relevant**: a short "Where to start" list, then every paper ranked overall, sortable by relevance, impact, year or citation count.
+- **By year**: papers grouped by year, newest first.
+- **Synthesis**: the literature overview, with bracketed citations that jump to the paper.
+- **Search record**: the queries used, what each source returned, how the records narrowed down to the papers shown, and the limitations of this particular search.
+
+Each paper shows its score in a ring, coloured labels for what matters at a glance (verified, preprint, high impact, open access, retracted), the reason it matches, and links to the DOI, the publisher page and an open-access copy when one exists. Opening it shows the summary, key findings, method, limitations and the score breakdown.
+
+![The Synthesis tab: an executive summary in which every sentence carries numbered citations that jump to the paper](docs/images/web-ui-synthesis.png)
+
+**Saved sessions** are kept on your machine and listed in the sidebar. **New research** brings the form back.
+
+The server listens on your own computer only (`127.0.0.1`) and has no login. It refuses requests that come from other websites open in your browser. Do not expose it to a network.
+
+## Using the command line
+
+```bash
+# Interactive: asks how far back to look and how many papers you want
+papertrail research "retrieval-augmented generation for clinical question answering"
+
+# Everything on the command line, no prompts
+papertrail research "graph neural networks for drug discovery" \
+    --question "Which benchmarks are used?" \
+    --years-back 3 --max-results 25 --exclude-preprints \
+    --output-dir ./reports --format md,bib --yes
+
+papertrail sessions                         # list saved sessions
+papertrail export <session-id> --format csv # export a saved session again
+papertrail check                            # test configuration and each service
+papertrail research --help                  # every option
+```
+
+Options for `research`:
+
+| Option | Meaning |
+|---|---|
+| `--years-back N` | Search the last N years. Asked interactively if omitted. |
+| `--from-year`, `--to-year` | Exact publication years instead. |
+| `-n`, `--max-results N` | Papers wanted, 1 to 50. Asked interactively if omitted. |
+| `--min-relevance N` | Leave out papers scoring below N (default 40). |
+| `--sources a,b` | Limit the search to some sources. |
+| `--types a,b` | Limit to publication types such as `journal-article,preprint`. |
+| `--exclude-preprints`, `--preprints-only` | Preprint handling. |
+| `--open-access` | Only papers with an open-access copy. |
+| `--min-impact LEVEL` | Keep only papers of at least `moderate`, `high` or `exceptional` impact. |
+| `--min-citations N` | Keep only papers cited at least N times. |
+| `--no-foundational` | Do not add older, highly cited works from before the year range. |
+| `--no-cache` | Ignore cached API and LLM responses. |
+| `--provider NAME` | Use `openai`, `anthropic` or `none` (search only) for this session instead of the configured provider. Its key must be set. |
+| `--model NAME` | Use this model for this session, for example `--model claude-haiku-5-5`. |
+| `-y`, `--yes` | Never prompt; use defaults for anything not given. |
+
+Exports are written to `./papertrail_output` unless you pass `--output-dir`.
 
 ## Configuration
 
@@ -111,75 +288,6 @@ All configuration comes from environment variables, usually through a local `.en
 Only the key for the selected provider is required. If you name a provider and its key is missing, PaperTrail stops with a clear message instead of guessing. Keys are read from the environment, are never written to logs, reports or exports, and are never sent to the browser.
 
 A `.env` file can set the variables listed in `.env.example` and nothing else. Other variables in it, such as a proxy address, are ignored with a warning that names them, so a `.env` that came with a folder you downloaded cannot redirect your traffic. Set those in your shell instead. A variable set in your shell wins over the same one in `.env`.
-
-## Using the web interface
-
-```bash
-papertrail serve            # http://127.0.0.1:8765
-papertrail serve --open     # the same, and opens the page in your browser
-papertrail serve --port 9000
-```
-
-The page asks for your topic, an optional specific question, how far back to look and how many papers you want. Under **More filters** you can set exact years, a minimum relevance score, a minimum impact level or citation count, publication types, sources, preprint handling and open access only.
-
-**AI model for this session** sits beside the paper count, because together they decide what a session costs:
-
-- **Provider** offers Anthropic and OpenAI. One whose key is not configured is greyed out, and a small label says for each whether its key was found. The page only learns *whether* a key is set, never the key; keys are added in `.env`, not on the page.
-- **Model** lists the models PaperTrail was tested with, each with what was checked and roughly what a session cost. **Another model…** lets you type any name your key can use. A name the provider does not know stops the session at once with a message, before anything is searched.
-- **None: search only** runs a session without any AI, free, even when a key is configured.
-
-The choice applies to the session you start and is remembered by your browser. What `.env` configures stays the default.
-
-While a session runs you see real progress from each stage (searching, scoring, verifying, and so on). When it finishes, four tabs show:
-
-- **Most relevant**: a short "Where to start" list, then every paper ranked overall, sortable by relevance, impact, year or citation count.
-- **By year**: papers grouped by year, newest first.
-- **Synthesis**: the literature overview, with bracketed citations that jump to the paper.
-- **Search record**: the queries used, what each source returned, and the limitations of this particular search.
-
-Each paper card shows the score, a reason for the match, its impact level, verification status, how much text was available, and links to the DOI, the publisher page and an open-access copy when one exists. Sessions are saved on your machine and listed at the bottom of the page.
-
-The server listens on your own computer only (`127.0.0.1`) and has no login. It refuses requests that come from other websites open in your browser. Do not expose it to a network.
-
-## Using the command line
-
-```bash
-# Interactive: asks how far back to look and how many papers you want
-papertrail research "retrieval-augmented generation for clinical question answering"
-
-# Everything on the command line, no prompts
-papertrail research "graph neural networks for drug discovery" \
-    --question "Which benchmarks are used?" \
-    --years-back 3 --max-results 25 --exclude-preprints \
-    --output-dir ./reports --format md,bib --yes
-
-papertrail sessions                         # list saved sessions
-papertrail export <session-id> --format csv # export a saved session again
-papertrail check                            # test configuration and each service
-papertrail research --help                  # every option
-```
-
-Useful options for `research`:
-
-| Option | Meaning |
-|---|---|
-| `--years-back N` | Search the last N years. Asked interactively if omitted. |
-| `--from-year`, `--to-year` | Exact publication years instead. |
-| `-n`, `--max-results N` | Papers wanted, 1 to 50. Asked interactively if omitted. |
-| `--min-relevance N` | Leave out papers scoring below N (default 40). |
-| `--sources a,b` | Limit the search to some sources. |
-| `--types a,b` | Limit to publication types such as `journal-article,preprint`. |
-| `--exclude-preprints`, `--preprints-only` | Preprint handling. |
-| `--open-access` | Only papers with an open-access copy. |
-| `--min-impact LEVEL` | Keep only papers of at least `moderate`, `high` or `exceptional` impact. |
-| `--min-citations N` | Keep only papers cited at least N times. |
-| `--no-foundational` | Do not add older, highly cited works from before the year range. |
-| `--no-cache` | Ignore cached API and LLM responses. |
-| `--provider NAME` | Use `openai`, `anthropic` or `none` (search only) for this session instead of the configured provider. Its key must be set. |
-| `--model NAME` | Use this model for this session, for example `--model claude-haiku-5-5`. |
-| `-y`, `--yes` | Never prompt; use defaults for anything not given. |
-
-Exports are written to `./papertrail_output` unless you pass `--output-dir`.
 
 ## How relevance scores work
 
@@ -266,7 +374,7 @@ PaperTrail uses official public APIs only. It does not scrape websites or work a
 | [Semantic Scholar](https://www.semanticscholar.org) | All fields | **Yes** | Implemented from the API documentation; not yet tested live |
 | [DataCite](https://datacite.org), [doi.org](https://doi.org) | DOI verification only | No | Tested live |
 
-Semantic Scholar is skipped unless `SEMANTIC_SCHOLAR_API_KEY` is set, because keyless requests were consistently rate limited during development.
+Semantic Scholar is skipped unless `SEMANTIC_SCHOLAR_API_KEY` is set, because keyless requests were consistently rate limited during development. Google Scholar is not a source: it offers no public API, and PaperTrail does not scrape.
 
 OpenAlex and Crossref are searched for every topic. arXiv and Europe PMC cover particular fields, so with an LLM configured PaperTrail leaves one out when the topic is clearly outside what it indexes (a purely clinical question on arXiv, a software question on Europe PMC). The search record says when that happened, and `--sources` lets you choose the sources yourself.
 
@@ -338,6 +446,8 @@ flowchart TD
     S9 --> Store[(Local sessions and cache)]
 ```
 
+Project structure:
+
 ```
 src/papertrail/
   agent/      the orchestrating research agent
@@ -349,6 +459,9 @@ src/papertrail/
   ui/         local web server and static page
   tools/      optional MCP server
   cli.py      command-line interface
+tests/        mocked-API and fake-LLM tests, plus live tests behind a marker
+docs/         architecture, decisions, validation record
+examples/     a real report and a Python usage example
 ```
 
 More detail is in [`docs/architecture.md`](docs/architecture.md), and the reasoning behind the main choices is in [`docs/decisions.md`](docs/decisions.md).
@@ -387,6 +500,8 @@ What has been validated against live services is listed in [`docs/validation.md`
 
 ## Troubleshooting
 
+`papertrail check` is the quickest way to see what is and is not working. Add `-v` before any command (`papertrail -v research ...`) for more detail.
+
 | What you see | What to do |
 |---|---|
 | `pip install -e .` fails with "requires a different Python" | Your Python is older than 3.11. Install a newer one, then create the environment with it, for example `python3.12 -m venv .venv`. |
@@ -399,12 +514,10 @@ What has been validated against live services is listed in [`docs/validation.md`
 | "No papers were found, because the academic sources could not be reached" | Check your internet connection. Behind a company proxy, set the usual `HTTPS_PROXY` variable in your shell before starting PaperTrail (`.env` only holds PaperTrail's own settings). |
 | Few or no papers | Widen the year range, lower the minimum relevance, or reword the topic. Without an LLM key, relevance is a keyword match, so the wording of the topic matters much more. |
 | "rate limit" beside a source in the search record | PaperTrail carried on without that source. Try again later; for OpenAlex, a free `OPENALEX_API_KEY` raises the limit. |
-| A session takes several minutes | That is normal for 50 papers. The progress list shows which stage it is on. |
+| A session takes several minutes | That is normal for 50 papers. The page shows which stage it is on. |
 | `?` in place of some characters in the terminal | Your terminal cannot show those characters. The exported files are complete: they are always written as UTF-8. |
 | Accented letters look wrong when the CSV is opened in Excel | The file is UTF-8 and Excel has guessed another encoding. In Excel use **Data > From Text/CSV** and choose UTF-8, or open the file in LibreOffice or Google Sheets. |
 | The first run after an update behaves oddly | Run `pip install -e .` again in the project folder, restart `papertrail serve`, and reload the page in your browser (Ctrl+Shift+R, or Cmd+Shift+R on a Mac). |
-
-`papertrail check` is the quickest way to see what is and is not working. Add `-v` before any command (`papertrail -v research ...`) for more detail.
 
 ## Security
 
@@ -446,8 +559,21 @@ See [`SECURITY.md`](SECURITY.md) for the threat model and how to report a vulner
 - **One session at a time** in the web interface.
 - **English first.** The page and the reports are in English. Topics in other languages work, and titles in any script are matched and verified, but the keyword estimate used without an LLM knows only English stopwords.
 - **Tested on macOS and Linux.** Windows should work (nothing in the code is specific to an operating system) but has not been tried.
+- **The web page was tested in Chrome only.**
 
 Always check the original publication before citing it.
+
+## Documentation
+
+| Document | What is in it |
+|---|---|
+| [`docs/architecture.md`](docs/architecture.md) | How the agent, the skills, the providers and the web server fit together. |
+| [`docs/decisions.md`](docs/decisions.md) | The main design choices and the reasons for them. |
+| [`docs/validation.md`](docs/validation.md) | What was tested against live services, what was only tested with mocks, and what was not tested. |
+| [`SECURITY.md`](SECURITY.md) | The threat model, what is sent where, known limits and how to report a vulnerability. |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, coding standards, and how to add a source, an LLM provider or a skill, with the tests each needs. |
+| [`examples/`](examples/README.md) | A complete report from a real session, and PaperTrail used from Python. |
+| [`.env.example`](.env.example) | Every setting, with comments. |
 
 ## Roadmap
 
@@ -459,11 +585,11 @@ Always check the original publication before citing it.
 - Follow-up questions about a saved session.
 - Optional general web search, clearly separated from academic sources.
 - An estimate of LLM use before a session starts, and the option to score with a cheaper model than the one that writes.
-- Testing on Windows.
+- Testing on Windows, and in browsers other than Chrome.
 
 ## Contributing
 
-Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, coding standards and how to add a new source or skill.
+Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, coding standards and how to add a new source, LLM provider or skill.
 
 ## License
 

@@ -4,186 +4,236 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0f1d35">
+  <meta name="theme-color" content="#0b1524">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <title>PaperTrail</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header">
-    <div class="wrap header-row">
-      <div>
-        <h1>PaperTrail</h1>
-        <p class="tagline">Follow the evidence. Discover the research.</p>
-      </div>
-      <p class="header-status"><span id="llm-status" class="chip" aria-live="polite">Loading configuration…</span></p>
-    </div>
-  </header>
-
-  <main id="main" class="wrap">
-    <section class="card" aria-labelledby="search-heading">
-      <h2 id="search-heading">Start a research session</h2>
-      <form id="research-form" novalidate>
-        <label for="topic">Research topic, question or problem statement</label>
-        <textarea id="topic" name="topic" rows="2" required minlength="3" maxlength="1000"
-          placeholder="e.g. Federated learning in medical imaging"></textarea>
-
-        <label for="question">Specific research question <span class="optional">(optional)</span></label>
-        <input id="question" name="question" type="text" maxlength="2000"
-          placeholder="e.g. How do methods cope with non-IID data across hospitals?">
-
-        <div class="grid-2">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand-block">
+        <div class="brand">
+          <img class="brand-mark" src="/static/favicon.svg" alt="" width="36" height="36">
           <div>
-            <label for="years-back">How far back should I look? (years)</label>
-            <input id="years-back" name="years_back" type="number" min="0" max="100" step="1" value="2" required
-              aria-describedby="window-hint">
-            <p id="window-hint" class="hint"></p>
+            <h1>PaperTrail</h1>
+            <p class="tagline">Follow the evidence. Discover the research.</p>
           </div>
-          <div>
-            <label for="max-results">How many papers do you want?</label>
-            <input id="max-results" name="max_results" type="number" min="1" max="50" step="1" value="50" required
-              aria-describedby="max-hint">
-            <p id="max-hint" class="hint">Up to 50 per session.</p>
+        </div>
+        <button id="new-research" type="button" class="new-research">New research</button>
+      </div>
+
+      <section class="sessions" aria-labelledby="sessions-heading">
+        <h2 id="sessions-heading" class="eyebrow">Saved sessions</h2>
+        <ul id="session-list" class="session-list"></ul>
+      </section>
+
+      <footer class="site-footer">
+        <p>PaperTrail <span id="version"></span> runs on your machine. Metadata comes from the academic
+          sources named on each paper. Always check the original publication before citing.</p>
+      </footer>
+    </aside>
+
+    <main id="main" class="content">
+      <div id="compose-view" class="column">
+        <section class="card composer" aria-labelledby="search-heading">
+          <h2 id="search-heading">Start a research session</h2>
+          <p class="lead">Name a topic. PaperTrail searches the academic databases, checks every DOI,
+            scores each paper against your question and writes a cited overview.</p>
+          <form id="research-form" novalidate>
+            <label for="topic">Research topic, question or problem statement</label>
+            <textarea id="topic" name="topic" rows="2" required minlength="3" maxlength="1000"
+              placeholder="e.g. Federated learning in medical imaging"></textarea>
+            <p class="examples"><span class="hint">Try one:</span>
+              <button type="button" class="example">Federated learning in medical imaging</button>
+              <button type="button" class="example">Solid-state electrolytes for sodium-ion batteries</button>
+              <button type="button" class="example">Retrieval-augmented generation for clinical question answering</button>
+            </p>
+
+            <label for="question">Specific research question <span class="optional">(optional)</span></label>
+            <input id="question" name="question" type="text" maxlength="2000"
+              placeholder="e.g. How do methods cope with non-IID data across hospitals?">
+
+            <div class="option-groups">
+              <fieldset class="group">
+                <legend>Scope of the search</legend>
+                <div class="grid-2">
+                  <div>
+                    <label for="years-back">How far back should I look? (years)</label>
+                    <input id="years-back" name="years_back" type="number" min="0" max="100" step="1" value="2" required
+                      aria-describedby="window-hint">
+                    <p id="window-hint" class="hint"></p>
+                  </div>
+                  <div>
+                    <label for="max-results">How many papers do you want?</label>
+                    <input id="max-results" name="max_results" type="number" min="1" max="50" step="1" value="50" required
+                      aria-describedby="max-hint">
+                    <p id="max-hint" class="hint">Up to 50 per session.</p>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="group model-choice">
+                <legend>AI model for this session</legend>
+                <div class="grid-2">
+                  <div>
+                    <label for="llm-provider">Provider</label>
+                    <select id="llm-provider" name="llm_provider" aria-describedby="llm-keys"></select>
+                    <p id="llm-keys" class="key-row"></p>
+                  </div>
+                  <div>
+                    <label for="llm-model">Model</label>
+                    <div>
+                      <select id="llm-model" name="llm_model" aria-describedby="llm-hint"></select>
+                      <input id="llm-model-custom" type="text" maxlength="100" autocomplete="off" spellcheck="false"
+                        aria-label="Model name" placeholder="Model name, exactly as the provider writes it" hidden>
+                    </div>
+                    <p id="llm-hint" class="hint"></p>
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+
+            <details class="filters">
+              <summary>More filters</summary>
+              <div class="grid-3">
+                <div>
+                  <label for="year-from">From year <span class="optional">(overrides “how far back”)</span></label>
+                  <input id="year-from" name="year_from" type="number" min="1900" max="2100" step="1">
+                </div>
+                <div>
+                  <label for="year-to">To year</label>
+                  <input id="year-to" name="year_to" type="number" min="1900" max="2100" step="1">
+                </div>
+                <div>
+                  <label for="peer-review">Peer review</label>
+                  <select id="peer-review" name="peer_review">
+                    <option value="any">Any (preprints and published)</option>
+                    <option value="exclude-preprints">Exclude preprints</option>
+                    <option value="preprints-only">Preprints only</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="min-relevance">Minimum relevance score: <output id="min-relevance-out" for="min-relevance">40</output></label>
+                  <input id="min-relevance" name="min_relevance" type="range" min="0" max="100" step="5" value="40">
+                </div>
+                <div>
+                  <label for="min-impact">Minimum impact <span class="optional">(citations and venue)</span></label>
+                  <select id="min-impact" name="min_impact" aria-describedby="impact-hint">
+                    <option value="">Any</option>
+                    <option value="moderate">Moderate or better</option>
+                    <option value="high">High or better</option>
+                    <option value="exceptional">Exceptional only</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="min-citations">Minimum citations <span class="optional">(optional)</span></label>
+                  <input id="min-citations" name="min_citations" type="number" min="0" step="1" aria-describedby="impact-hint">
+                </div>
+              </div>
+              <p id="impact-hint" class="hint">Impact filters rest on citation and venue data, so they remove most papers from the last year and most preprints.</p>
+              <fieldset>
+                <legend>Publication types <span class="optional">(none ticked = all)</span></legend>
+                <div id="type-options" class="checks"></div>
+              </fieldset>
+              <fieldset>
+                <legend>Academic sources <span class="optional">(none ticked = PaperTrail chooses)</span></legend>
+                <div id="source-options" class="checks"></div>
+              </fieldset>
+              <div class="checks switches">
+                <label class="check"><input type="checkbox" id="open-access" name="open_access_only"> Open access only</label>
+                <label class="check"><input type="checkbox" id="foundational" name="include_foundational" checked> Add a few older, highly cited works as background</label>
+                <label class="check"><input type="checkbox" id="use-cache" name="use_cache" checked> Reuse cached results</label>
+              </div>
+            </details>
+
+            <p id="form-error" class="error" role="alert" hidden></p>
+            <div class="submit-row">
+              <p class="submit-note"><span id="llm-status" class="chip" aria-live="polite">Loading configuration…</span></p>
+              <button id="start-button" type="submit" class="primary">Start research</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="progress-card" class="card progress" aria-labelledby="progress-heading" hidden>
+          <div class="progress-head">
+            <h2 id="progress-heading">Progress</h2>
+            <p id="progress-clock" class="hint" aria-hidden="true"></p>
+          </div>
+          <ol id="progress-steps" class="steps" aria-label="Stages of this session"></ol>
+          <p id="progress-now" class="progress-now"></p>
+          <details class="log" open>
+            <summary>Every step so far</summary>
+            <ol id="progress-list" class="progress-list" aria-live="polite"></ol>
+          </details>
+        </section>
+
+        <section class="how" aria-labelledby="how-heading">
+          <h2 id="how-heading" class="eyebrow">What a session does</h2>
+          <ol class="how-steps">
+            <li><strong>Searches</strong><span>OpenAlex, Crossref, arXiv and Europe PMC, through their official interfaces, then merges duplicate records.</span></li>
+            <li><strong>Scores</strong><span>each paper from 0 to 100 against your question, with a four-part breakdown and a written reason.</span></li>
+            <li><strong>Verifies</strong><span>every DOI against Crossref or DataCite, compares title, year and author, and flags retractions.</span></li>
+            <li><strong>Writes</strong><span>with an AI model, a summary of each abstract and a cited overview of the field, year by year.</span></li>
+          </ol>
+        </section>
+      </div>
+
+      <section id="results" class="column" aria-labelledby="results-heading" hidden>
+        <div class="card results-card">
+          <div class="results-head">
+            <div class="results-title">
+              <p class="eyebrow">Research session</p>
+              <h2 id="results-heading" tabindex="-1">Results</h2>
+              <p id="results-question" class="results-question" hidden></p>
+              <p id="results-meta" class="hint"></p>
+            </div>
+            <div class="exports" role="group" aria-label="Export this session">
+              <span class="eyebrow">Export</span>
+              <div class="export-buttons">
+                <a id="export-markdown" class="button" download>Markdown</a>
+                <a id="export-bibtex" class="button" download>BibTeX</a>
+                <a id="export-csv" class="button" download>CSV</a>
+                <a id="export-json" class="button" download>JSON</a>
+              </div>
+            </div>
+          </div>
+          <dl id="results-stats" class="stats"></dl>
+          <p class="notice">Relevance shows how well a paper matches your question. Impact is a separate
+            indicator from citation and venue data. Neither says whether a paper is correct.
+            Summaries are written from abstracts only; PaperTrail has not read the full papers.</p>
+
+          <div class="tabs" role="tablist" aria-label="Result views">
+            <button role="tab" id="tab-top" aria-controls="panel-top" aria-selected="true">Most relevant</button>
+            <button role="tab" id="tab-year" aria-controls="panel-year" aria-selected="false" tabindex="-1">By year</button>
+            <button role="tab" id="tab-synthesis" aria-controls="panel-synthesis" aria-selected="false" tabindex="-1">Synthesis</button>
+            <button role="tab" id="tab-record" aria-controls="panel-record" aria-selected="false" tabindex="-1">Search record</button>
           </div>
         </div>
 
-        <fieldset class="model-choice">
-          <legend>AI model for this session</legend>
-          <div class="grid-2">
-            <div>
-              <label for="llm-provider">Provider</label>
-              <select id="llm-provider" name="llm_provider" aria-describedby="llm-keys"></select>
-              <p id="llm-keys" class="key-row"></p>
-            </div>
-            <div>
-              <label for="llm-model">Model</label>
-              <select id="llm-model" name="llm_model" aria-describedby="llm-hint"></select>
-              <input id="llm-model-custom" type="text" maxlength="100" autocomplete="off" spellcheck="false"
-                aria-label="Model name" placeholder="Model name, exactly as the provider writes it" hidden>
-              <p id="llm-hint" class="hint"></p>
-            </div>
-          </div>
-        </fieldset>
-
-        <details class="filters">
-          <summary>More filters</summary>
-          <div class="grid-2">
-            <div>
-              <label for="year-from">From year <span class="optional">(overrides “how far back”)</span></label>
-              <input id="year-from" name="year_from" type="number" min="1900" max="2100" step="1">
-            </div>
-            <div>
-              <label for="year-to">To year</label>
-              <input id="year-to" name="year_to" type="number" min="1900" max="2100" step="1">
-            </div>
-            <div>
-              <label for="min-relevance">Minimum relevance score: <output id="min-relevance-out" for="min-relevance">40</output></label>
-              <input id="min-relevance" name="min_relevance" type="range" min="0" max="100" step="5" value="40">
-            </div>
-            <div>
-              <label for="peer-review">Peer review</label>
-              <select id="peer-review" name="peer_review">
-                <option value="any">Any (preprints and published)</option>
-                <option value="exclude-preprints">Exclude preprints</option>
-                <option value="preprints-only">Preprints only</option>
+        <div id="panel-top" role="tabpanel" aria-labelledby="tab-top" tabindex="0">
+          <div id="best-bets" class="card best-bets" hidden></div>
+          <div class="toolbar">
+            <p id="list-count" class="hint"></p>
+            <div class="sort">
+              <label for="sort">Sort by</label>
+              <select id="sort">
+                <option value="relevance">Relevance</option>
+                <option value="impact">Impact</option>
+                <option value="newest">Newest first</option>
+                <option value="citations">Citation count</option>
               </select>
             </div>
-            <div>
-              <label for="min-impact">Minimum impact <span class="optional">(citations and venue)</span></label>
-              <select id="min-impact" name="min_impact" aria-describedby="impact-hint">
-                <option value="">Any</option>
-                <option value="moderate">Moderate or better</option>
-                <option value="high">High or better</option>
-                <option value="exceptional">Exceptional only</option>
-              </select>
-            </div>
-            <div>
-              <label for="min-citations">Minimum citations <span class="optional">(optional)</span></label>
-              <input id="min-citations" name="min_citations" type="number" min="0" step="1" aria-describedby="impact-hint">
-            </div>
           </div>
-          <p id="impact-hint" class="hint">Impact filters rest on citation and venue data, so they remove most papers from the last year and most preprints.</p>
-          <fieldset>
-            <legend>Publication types <span class="optional">(none ticked = all)</span></legend>
-            <div id="type-options" class="checks"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Academic sources <span class="optional">(none ticked = PaperTrail chooses)</span></legend>
-            <div id="source-options" class="checks"></div>
-          </fieldset>
-          <div class="checks">
-            <label class="check"><input type="checkbox" id="open-access" name="open_access_only"> Open access only</label>
-            <label class="check"><input type="checkbox" id="foundational" name="include_foundational" checked> Add a few older, highly cited works as background</label>
-            <label class="check"><input type="checkbox" id="use-cache" name="use_cache" checked> Reuse cached results</label>
-          </div>
-        </details>
-
-        <p id="form-error" class="error" role="alert" hidden></p>
-        <button id="start-button" type="submit" class="primary">Start research</button>
-      </form>
-    </section>
-
-    <section id="progress-card" class="card" aria-labelledby="progress-heading" hidden>
-      <h2 id="progress-heading">Progress</h2>
-      <ol id="progress-list" class="progress-list" aria-live="polite"></ol>
-    </section>
-
-    <section id="results" aria-labelledby="results-heading" hidden>
-      <div class="card">
-        <div class="results-head">
-          <div>
-            <h2 id="results-heading" tabindex="-1">Results</h2>
-            <p id="results-meta" class="hint"></p>
-          </div>
-          <div class="exports" role="group" aria-label="Export this session">
-            <span class="hint">Export:</span>
-            <a id="export-markdown" class="button" download>Markdown</a>
-            <a id="export-bibtex" class="button" download>BibTeX</a>
-            <a id="export-csv" class="button" download>CSV</a>
-            <a id="export-json" class="button" download>JSON</a>
-          </div>
+          <div id="top-list" class="paper-list"></div>
         </div>
-        <p class="notice">Relevance shows how well a paper matches your question. Impact is a separate
-          indicator from citation and venue data. Neither says whether a paper is correct.
-          Summaries are written from abstracts only; PaperTrail has not read the full papers.</p>
-
-        <div class="tabs" role="tablist" aria-label="Result views">
-          <button role="tab" id="tab-top" aria-controls="panel-top" aria-selected="true">Most relevant</button>
-          <button role="tab" id="tab-year" aria-controls="panel-year" aria-selected="false" tabindex="-1">By year</button>
-          <button role="tab" id="tab-synthesis" aria-controls="panel-synthesis" aria-selected="false" tabindex="-1">Synthesis</button>
-          <button role="tab" id="tab-record" aria-controls="panel-record" aria-selected="false" tabindex="-1">Search record</button>
-        </div>
-      </div>
-
-      <div id="panel-top" role="tabpanel" aria-labelledby="tab-top" tabindex="0">
-        <div id="best-bets" class="card" hidden></div>
-        <div class="toolbar">
-          <label for="sort">Sort by</label>
-          <select id="sort">
-            <option value="relevance">Relevance</option>
-            <option value="impact">Impact</option>
-            <option value="newest">Newest first</option>
-            <option value="citations">Citation count</option>
-          </select>
-        </div>
-        <div id="top-list"></div>
-      </div>
-      <div id="panel-year" role="tabpanel" aria-labelledby="tab-year" tabindex="0" hidden></div>
-      <div id="panel-synthesis" role="tabpanel" aria-labelledby="tab-synthesis" tabindex="0" hidden></div>
-      <div id="panel-record" role="tabpanel" aria-labelledby="tab-record" tabindex="0" hidden></div>
-    </section>
-
-    <section class="card" aria-labelledby="sessions-heading">
-      <h2 id="sessions-heading">Saved sessions</h2>
-      <ul id="session-list" class="session-list"></ul>
-    </section>
-  </main>
-
-  <footer class="wrap site-footer">
-    <p>PaperTrail <span id="version"></span> runs on your machine. Metadata comes from the academic sources
-      named on each paper. Always check the original publication before citing.</p>
-  </footer>
+        <div id="panel-year" role="tabpanel" aria-labelledby="tab-year" tabindex="0" hidden></div>
+        <div id="panel-synthesis" role="tabpanel" aria-labelledby="tab-synthesis" tabindex="0" hidden></div>
+        <div id="panel-record" role="tabpanel" aria-labelledby="tab-record" tabindex="0" hidden></div>
+      </section>
+    </main>
+  </div>
 
   <script src="/static/app.js" defer></script>
 </body>
