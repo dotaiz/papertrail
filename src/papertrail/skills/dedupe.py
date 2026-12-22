@@ -24,15 +24,15 @@ MIN_TITLE_CHARS = 25
 LONG_TITLE_CHARS = 45
 _PRIMARY_TYPE_RANK = {
     PublicationType.JOURNAL_ARTICLE: 0,
-    PublicationType.CONFERENCE_PAPER: 0,
     PublicationType.REVIEW: 0,
-    PublicationType.BOOK_CHAPTER: 1,
-    PublicationType.BOOK: 1,
-    PublicationType.THESIS: 2,
-    PublicationType.REPORT: 2,
-    PublicationType.OTHER: 3,
-    PublicationType.DATASET: 3,
-    PublicationType.PREPRINT: 4,
+    PublicationType.CONFERENCE_PAPER: 1,  # a later journal article is the version of record
+    PublicationType.BOOK_CHAPTER: 2,
+    PublicationType.BOOK: 2,
+    PublicationType.THESIS: 3,
+    PublicationType.REPORT: 3,
+    PublicationType.OTHER: 4,
+    PublicationType.DATASET: 4,
+    PublicationType.PREPRINT: 5,
 }
 _SOURCE_RANK = {"crossref": 0, "openalex": 1, "europepmc": 2, "semanticscholar": 3, "arxiv": 4}
 
@@ -88,7 +88,7 @@ def deduplicate(papers: list[Paper]) -> list[Paper]:
 
 def _primary_rank(paper: Paper) -> tuple[int, int, int]:
     return (
-        _PRIMARY_TYPE_RANK.get(paper.publication_type, 3),
+        _PRIMARY_TYPE_RANK.get(paper.publication_type, 4),
         0 if paper.doi else 1,
         min((_SOURCE_RANK.get(s, 9) for s in paper.sources), default=9),
     )

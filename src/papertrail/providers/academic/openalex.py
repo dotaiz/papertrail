@@ -89,11 +89,13 @@ def impact_from_work(work: dict[str, Any]) -> ImpactSignals:
     share = _number(percentile.get("value"))
     top_1, top_10 = percentile.get("is_in_top_1_percent"), percentile.get("is_in_top_10_percent")
     core = source.get("is_core")
+    cited = work.get("cited_by_count")
     return ImpactSignals(
         citation_percentile=round(share * 100, 1) if share is not None else None,
         fwci=_number(work.get("fwci")),
         top_1_percent=top_1 if isinstance(top_1, bool) else None,
         top_10_percent=top_10 if isinstance(top_10, bool) else None,
+        record_citations=cited if isinstance(cited, int) and not isinstance(cited, bool) else None,
         venue_id=str(source.get("id") or "").rsplit("/", 1)[-1] or None,
         venue_type=source.get("type") if isinstance(source.get("type"), str) else None,
         venue_core_listed=core if isinstance(core, bool) else None,

@@ -55,7 +55,7 @@ To keep cost bounded, candidates are first ranked by a cheap keyword estimate an
 
 ### Impact signals
 
-Papers that OpenAlex returned in the search already carry its citation percentile, field-weighted citation impact and venue identifier. The rest of the scored pool is looked up by DOI in batches of 50 (for a preprint with no DOI, the arXiv DOI is derived and used as a lookup key only; it is never written to the paper). One further request per 50 distinct venues fetches their two-year mean citedness. `assess_impact` then turns the numbers into a level and a one-sentence basis using the fixed rules documented in the module. Lookups cost a tenth of a search in OpenAlex's allowance, and a failed lookup leaves the affected papers at "no impact data" with a note in the report.
+Papers that OpenAlex returned in the search already carry its citation percentile, field-weighted citation impact and venue identifier. The rest of the scored pool is looked up by DOI in batches of 50 (for a preprint with no DOI, the arXiv DOI is derived and used as a lookup key only; it is never written to the paper). One further request per 50 distinct venues fetches their two-year mean citedness. Each impact record remembers the citation count it describes. When records of one work are merged and the citation count comes from a different, more cited version (a widely cited preprint, for instance), the percentile is not applied to that count; the count is judged as a plain number and the explanation says so. `assess_impact` then turns the numbers into a level and a one-sentence basis using the fixed rules documented in the module. Lookups cost a tenth of a search in OpenAlex's allowance, and a failed lookup leaves the affected papers at "no impact data" with a note in the report.
 
 Because this runs on the whole scored pool before selection, a minimum-impact filter can fall back on lower-ranked candidates instead of simply shrinking the result; when such a filter is set the pool is enlarged to 100 candidates.
 
@@ -108,7 +108,7 @@ The page is plain HTML, CSS and JavaScript with no framework and no build step. 
 |---|---|
 | Missing or inconsistent configuration | `ConfigError` with a message naming the variable; exit code 2 on the command line |
 | A source times out, rate-limits or returns nonsense | Recorded on that source's `ProviderRun`; the session continues with the others |
-| OpenAlex's allowance is used up | OpenAlex is dropped for the session after one refused request (a long `Retry-After` is not waited out); impact shows as unavailable and the report suggests setting `OPENALEX_API_KEY` |
+| OpenAlex's allowance is used up | Each OpenAlex step (search, background search, impact lookup) stops at its first refused request, so a session spends at most three requests finding out; a long `Retry-After` is never waited out. The other sources carry on, impact shows as unavailable, and the report suggests setting `OPENALEX_API_KEY` |
 | Every source fails, or nothing is found | An empty report that says so |
 | LLM key rejected | The session continues in search-only mode and says so |
 | An LLM call fails, is refused, or is cut off | That step falls back or is omitted; the reason is listed under limitations |

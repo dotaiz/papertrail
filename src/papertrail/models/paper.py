@@ -139,6 +139,7 @@ class ImpactSignals(BaseModel):
     fwci: float | None = None  # field-weighted citation impact; 1.0 is the world average
     top_1_percent: bool | None = None
     top_10_percent: bool | None = None
+    record_citations: int | None = None  # citations of the record the percentile describes
     venue_id: str | None = None  # OpenAlex source ID
     venue_type: str | None = None  # journal, conference, repository, ...
     venue_citedness: float | None = None  # citations per paper over two years

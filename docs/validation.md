@@ -28,8 +28,9 @@ PaperTrail separates three kinds of evidence. This page records which applies to
 
 | Workflow | Evidence |
 |---|---|
-| Command line, full session with Anthropic | Live. One 5-paper session and three 10 to 15-paper sessions, each about two and a half minutes. |
-| Impact signals and the minimum-impact filter | Live, on one topic (clinical question answering with retrieval-augmented generation). Without a filter, 15 papers came back as 1 exceptional, 3 high, 5 moderate, 1 limited and 5 too early to tell; the levels matched what the citation counts and venues suggest on inspection. With `--min-impact high`, all 10 papers returned were high or exceptional and the report counted the 42 relevant papers left out. Other fields have not been checked by hand, and the thresholds may suit them less well. |
+| Command line, full session with Anthropic | Live. One 5-paper session, three 10 to 15-paper sessions of about two and a half minutes each, and one 50-paper session of about five minutes. |
+| Impact signals and the minimum-impact filter | Live, on two topics. Clinical question answering with retrieval-augmented generation: 15 papers came back as 1 exceptional, 3 high, 5 moderate, 1 limited and 5 too early to tell, and the levels matched what the citation counts and venues suggest on inspection. Perovskite solar cell stability: 50 papers came back as 5 exceptional, 21 high, 16 moderate, 5 limited and 3 too early; venue citation rates run higher in that field, so "high" is easier to reach there. An earlier build, run with `--min-impact high` on the first topic, returned 10 papers that were all high or exceptional and counted the relevant papers it left out; that filtered run has not been repeated since the candidate selection changed. The thresholds have not been tuned per field. |
+| Only an LLM key set (no OpenAlex key, no contact address) | Live. A default-size session (50 papers, 2 years) with Anthropic: 978 records from four sources, 681 unique works, 116 assessed, 50 selected, 48 DOIs verified, impact present on all 50, 25 LLM calls, just under five minutes. It used $0.0072 of OpenAlex's $0.10 daily keyless allowance, which works out at about 13 such sessions a day. |
 | Web interface: impact chip, "Where to start" list, impact details | A saved live session was opened in headless Chrome and inspected. The new filter fields were exercised through the API by the automated tests, not by submitting the form in a browser. |
 | Command line, full session with OpenAI | Live. Several sessions of 8 to 12 papers: about 250 records retrieved from four sources, de-duplicated, scored, verified, summarised, synthesised and exported to all four formats. |
 | Command line, search-only mode (no LLM) | Live. |
@@ -41,7 +42,7 @@ PaperTrail separates three kinds of evidence. This page records which applies to
 
 ## Automated tests
 
-The default `pytest` run contains 208 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
+The default `pytest` run contains 213 tests and uses no network and no API keys. It passes on Python 3.11, 3.12 and 3.13, together with `ruff check`, `ruff format --check` and `mypy --strict`. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
 
 Library versions used for all of the above: openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168, mcp 2.4. Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these.
 

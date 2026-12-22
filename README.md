@@ -206,6 +206,7 @@ What it cannot do:
 - **It is not a measure of correctness.** Heavily cited papers can be wrong, and retracted papers are often well cited.
 - **It lags.** With the default two-year window most papers are too new to have citations, so the venue does most of the work and many preprints read "too early to tell". An impact filter will remove those, including good ones.
 - **Venue rates are rough.** They differ between fields, and OpenAlex's venue records are imperfect, especially for conference proceedings.
+- **Versions are merged.** When a preprint and its published version are found together, the citation count shown is that of the more cited version; if that is not the version the percentile describes, the level is based on the plain count and says so.
 - **It depends on OpenAlex.** If OpenAlex is not among the sources, or its allowance is used up, impact is shown as unavailable rather than guessed.
 
 ## How PaperTrail avoids making things up
@@ -235,7 +236,7 @@ PaperTrail uses official public APIs only. It does not scrape websites or work a
 
 Semantic Scholar is skipped unless `SEMANTIC_SCHOLAR_API_KEY` is set, because keyless requests were consistently rate limited during development.
 
-**Running with no source keys at all.** Only an LLM key is needed for the full experience; OpenAlex, Crossref, arXiv and Europe PMC all work without one. The one thing to know is that keyless OpenAlex requests draw on a small daily allowance shared by everyone on the same network address: enough for roughly a dozen new searches a day (repeats within 24 hours come from the local cache and cost nothing). When it runs out, PaperTrail keeps going with the other three sources, says so in the report, and shows impact as unavailable. A free OpenAlex key (`OPENALEX_API_KEY`) raises the allowance about tenfold.
+**Running with no source keys at all.** Only an LLM key is needed for the full experience; OpenAlex, Crossref, arXiv and Europe PMC all work without one. The one thing to know is that keyless OpenAlex requests draw on a small daily allowance shared by everyone on the same network address: enough for roughly a dozen full sessions a day (a 50-paper session was measured at 7% of it; repeats within 24 hours come from the local cache and cost nothing). When it runs out, PaperTrail keeps going with the other three sources, says so in the report, and shows impact as unavailable. A free OpenAlex key (`OPENALEX_API_KEY`) raises the allowance about tenfold.
 
 PaperTrail spaces its requests to respect each service's published limits (for example one request every three seconds for arXiv), retries a bounded number of times, and caches responses locally for 24 hours.
 

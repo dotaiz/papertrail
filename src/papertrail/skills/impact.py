@@ -41,6 +41,7 @@ TOP_10_MIN_CITATIONS = 5
 MEDIAN_MIN_CITATIONS = 3
 RAW_HIGH_CITATIONS = 50
 RAW_MODERATE_CITATIONS = 10
+OTHER_VERSION_MARGIN = 10  # a count this far above the record's own is another version's
 VENUE_HIGH_CITEDNESS = 7.0
 VENUE_MODERATE_CITEDNESS = 2.5
 RECENT_YEARS = 1  # this year and last are too recent to judge by citations alone
@@ -57,40 +58,73 @@ IMPACT_LABELS: dict[ImpactLevel, str] = {
 }
 
 
+def _count(cites: int) -> str:
+    if cites == 0:
+        return "not cited"
+    return "cited once" if cites == 1 else f"cited {cites} times"
+
+
+def _percentile_part(signals: ImpactSignals, cites: int) -> tuple[ImpactLevel | None, str]:
+    """Level from the field-normalised percentile; ``cites`` is that same record's count."""
+    if signals.citation_percentile is None:
+        return None, ""
+    if signals.top_1_percent and cites >= TOP_1_MIN_CITATIONS:
+        return (
+            ImpactLevel.EXCEPTIONAL,
+            f"in the top 1% most cited for its field and year ({_count(cites)})",
+        )
+    if signals.top_10_percent and cites >= TOP_10_MIN_CITATIONS:
+        return (
+            ImpactLevel.HIGH,
+            f"in the top 10% most cited for its field and year ({_count(cites)})",
+        )
+    if signals.citation_percentile >= 50 and cites >= MEDIAN_MIN_CITATIONS:
+        return ImpactLevel.MODERATE, (
+            f"cited more than {signals.citation_percentile:.0f}% of comparable papers "
+            f"from its year ({_count(cites)})"
+        )
+    return None, ""
+
+
+def _raw_part(cites: int, other_version: bool) -> tuple[ImpactLevel | None, str]:
+    """Level from the absolute count, used where no percentile describes that count."""
+    if other_version:
+        text = (
+            f"its most cited version has been cited {cites} times "
+            "(no field-normalised figure is available for that version)"
+        )
+    else:
+        text = f"{_count(cites)} (no field-normalised figure is available)"
+    if cites >= RAW_HIGH_CITATIONS:
+        return ImpactLevel.HIGH, text
+    if cites >= RAW_MODERATE_CITATIONS:
+        return ImpactLevel.MODERATE, text
+    return None, ""
+
+
 def _citation_part(
     paper: Paper, signals: ImpactSignals, this_year: int
 ) -> tuple[ImpactLevel | None, str]:
     cites = paper.citation_count
     if cites is None:
         return None, ""
-    times = "once" if cites == 1 else f"{cites} times"
-    cited = f"cited {times}" if cites else "not cited"
-    if signals.citation_percentile is not None:
-        if signals.top_1_percent and cites >= TOP_1_MIN_CITATIONS:
-            return (
-                ImpactLevel.EXCEPTIONAL,
-                f"in the top 1% most cited for its field and year (cited {times})",
-            )
-        if signals.top_10_percent and cites >= TOP_10_MIN_CITATIONS:
-            return (
-                ImpactLevel.HIGH,
-                f"in the top 10% most cited for its field and year (cited {times})",
-            )
-        if signals.citation_percentile >= 50 and cites >= MEDIAN_MIN_CITATIONS:
-            return ImpactLevel.MODERATE, (
-                f"cited more than {signals.citation_percentile:.0f}% of comparable papers "
-                f"from its year (cited {times})"
-            )
-    else:
-        if cites >= RAW_HIGH_CITATIONS:
-            return ImpactLevel.HIGH, f"cited {times} (no field-normalised figure is available)"
-        if cites >= RAW_MODERATE_CITATIONS:
-            return ImpactLevel.MODERATE, f"cited {times} (no field-normalised figure is available)"
+    # The percentile belongs to one OpenAlex record. A merged paper can carry a much
+    # higher count from another version (say, a widely cited preprint), which that
+    # percentile says nothing about; such a count is judged as an absolute number.
+    own = signals.record_citations if signals.record_citations is not None else cites
+    other_version = cites >= max(2 * own, own + OTHER_VERSION_MARGIN)
+    best = _percentile_part(signals, own if other_version else cites)
+    if signals.citation_percentile is None or other_version:
+        raw = _raw_part(cites, other_version and signals.citation_percentile is not None)
+        if raw[0] is not None and (best[0] is None or IMPACT_RANK[raw[0]] > IMPACT_RANK[best[0]]):
+            best = raw
+    if best[0] is not None:
+        return best
     if paper.year is not None and paper.year >= this_year - RECENT_YEARS:
-        return None, f"too recent to judge by citations ({cited} so far)"
+        return None, f"too recent to judge by citations ({_count(cites)} so far)"
     if paper.year is None:
         return None, ""
-    return ImpactLevel.LOW, f"{cited} since {paper.year}"
+    return ImpactLevel.LOW, f"{_count(cites)} since {paper.year}"
 
 
 def _venue_part(signals: ImpactSignals) -> tuple[ImpactLevel | None, str]:

@@ -75,6 +75,14 @@ def journal(rate: float | None, core: bool = False, **kwargs) -> ImpactSignals:
         # The higher of the two parts wins, and leads the explanation.
         (2024, 34, journal(0.6, citation_percentile=95.0, top_10_percent=True), "high", "In the top 10%"),
         (2021, 0, journal(9.0, citation_percentile=0.0), "high", "Published in a highly cited venue"),
+        # A merged paper whose count comes from another, more cited version: the record's
+        # own percentile says nothing about that count, so it is judged as a plain number.
+        (2025, 36, signals(citation_percentile=0.0, record_citations=0), "moderate", "its most cited version has been cited 36 times"),
+        (2024, 122, signals(citation_percentile=60.0, record_citations=5), "high", "most cited version has been cited 122 times (no field-normalised figure is available for that version)"),
+        (2022, 900, signals(citation_percentile=99.9, top_1_percent=True, record_citations=400), "exceptional", "top 1% most cited for its field and year (cited 400 times)"),
+        # Sources that merely count a little differently are not treated as another version.
+        (2024, 45, signals(citation_percentile=95.0, top_10_percent=True, record_citations=40), "high", "top 10% most cited for its field and year (cited 45 times)"),
+        (2021, 9, signals(citation_percentile=20.0, record_citations=2), "low", "cited 9 times since 2021"),
         # Nothing known.
         (None, None, signals(), "unknown", "no citation or venue data"),
     ],
@@ -98,7 +106,7 @@ def test_openalex_record_carries_raw_impact_fields():
     paper = parse_work(openalex_work(1))
     assert paper.impact == ImpactSignals(
         citation_percentile=80.0, fwci=2.0, top_1_percent=False, top_10_percent=False,
-        venue_id="S500", venue_type="journal", venue_core_listed=True,
+        record_citations=10, venue_id="S500", venue_type="journal", venue_core_listed=True,
     )  # fmt: skip
     assert paper.impact.level is ImpactLevel.UNKNOWN  # no level until it is assessed
 
@@ -227,6 +235,18 @@ def test_impact_is_reused_only_for_the_same_version_of_a_work():
     assert merged.doi == "10.1234/journal.5"
     assert merged.impact is None  # the preprint's figures are not passed off as the journal's
 
+    # A conference abstract and the journal article that followed it: the article is the
+    # version of record, so its DOI, and therefore its impact data, describe the paper.
+    talk = parse_work(openalex_work(7, title=title + " at scale", type="article", cited_by_count=0,
+                                    primary_location={"source": {"id": "https://openalex.org/S1", "type": "conference"}}))  # fmt: skip
+    article = parse_work(openalex_work(8, title=title + " at scale", cited_by_count=36))
+    both = deduplicate([talk, article])[0]
+    assert (both.doi, both.citation_count, both.impact.record_citations) == (
+        "10.1234/example.8",
+        36,
+        36,
+    )
+
     same_a = parse_work(openalex_work(6))
     same_b = make_paper(
         "Example study 6 of federated learning in medical imaging",
@@ -330,6 +350,12 @@ async def test_spent_allowance_during_a_session_is_reported_not_fatal(tmp_path):
     agent = make_agent(tmp_path, FakeLLM(), default_routes() | {"api.openalex.org": budget_gone})
     report = await agent.run(request())
     assert report.papers  # Crossref, arXiv and Europe PMC still delivered
+    # One refused request per OpenAlex step (search, background search, impact lookup),
+    # none retried and none waited out.
+    refused = [c.url for c in agent.http.calls if c.url.host == "api.openalex.org"]
+    assert (
+        len(refused) == 3 and len({(u.path, u.params.get("filter", "")[:4]) for u in refused}) == 3
+    )
     notes = " | ".join(report.search_log.limitations)
     assert "OPENALEX_API_KEY" in notes
     openalex_run = next(r for r in report.search_log.providers if r.provider == "openalex")
