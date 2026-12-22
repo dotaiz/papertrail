@@ -344,7 +344,9 @@ async function startResearch(event) {
     });
     followJob(job_id);
   } catch (error) {
-    stopProgress(error.message);
+    // The server did not start the session (a refused choice, or one already running).
+    clearInterval(state.clock);
+    $("progress-card").hidden = true;
     showFormError(error.message);
     setRunning(false);
   }
@@ -597,7 +599,7 @@ function badge(text, kind = "") {
 
 function paperCard(paper, scope) {
   const rel = paper.relevance;
-  const card = el("article", { class: "card paper", id: `${scope}-paper-${paper.ref}` });
+  const card = el("article", { class: paper.is_retracted ? "card paper retracted" : "card paper", id: `${scope}-paper-${paper.ref}` });
 
   const ring = el("div", { class: "score", vars: { "--pct": rel ? rel.total : 0 } }, [
     el("strong", { text: rel ? String(rel.total) : "–" }),

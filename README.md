@@ -48,7 +48,7 @@ You do not need to be a software engineer to use it. If you can paste a few comm
 
 ## At a glance
 
-| | |
+| What you get | How |
 |---|---|
 | **Real papers only** | Titles, authors, venues, DOIs and citation counts are copied from OpenAlex, Crossref, arXiv and Europe PMC. The language model never writes bibliographic data. |
 | **Checked citations** | Each DOI is looked up in Crossref or DataCite and the title, year and first author are compared. Retractions are flagged. |
@@ -66,14 +66,10 @@ By default a session looks at the **past two years** and returns **up to 50 pape
 
 ```mermaid
 flowchart LR
-    T[Your topic<br/>and question] --> U[Understand it<br/>and plan queries]
-    U --> S[Search the<br/>academic databases]
-    S --> D[Merge<br/>duplicates]
-    D --> R[Score relevance<br/>0 to 100]
-    R --> I[Add impact<br/>signals]
-    I --> V[Verify DOIs]
-    V --> A[Summarise<br/>abstracts]
-    A --> O[Write the<br/>cited overview]
+    T[Your topic<br/>and question] --> S[Search the<br/>academic databases]
+    S --> R[Merge duplicates,<br/>score relevance]
+    R --> V[Add impact signals,<br/>verify DOIs]
+    V --> O[Summarise abstracts,<br/>write the overview]
     O --> X[Report<br/>and exports]
 ```
 
@@ -94,7 +90,7 @@ Results are grouped by publication year, newest first, and ranked by relevance w
 
 ### What you need
 
-| | |
+| You need | Why |
 |---|---|
 | **Python 3.11 or newer** | `python3 --version` shows what you have; [python.org](https://www.python.org/downloads/) has installers. |
 | **Git** | To download the code. |
@@ -148,6 +144,8 @@ Open the Markdown report in `./papertrail_output`, start with "Where to start" a
 papertrail research "graph neural networks for drug discovery" \
     --years-back 5 --max-results 20 --min-impact high --exclude-preprints --yes
 ```
+
+An impact filter always assesses 100 candidates, so with an AI model this costs about as much as a 50-paper session (roughly $1 on `claude-opus-5-5` when measured).
 
 **A free first look.** Search-only mode needs no key and takes well under a minute. Use it to see whether a topic has enough recent work to be worth a full session.
 
