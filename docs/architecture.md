@@ -1,0 +1,107 @@
+# Architecture
+
+PaperTrail is one agent that runs a fixed sequence of skills. The web interface, the command line and the optional MCP server are thin layers over the same `ResearchAgent.run()` call, so they cannot drift apart.
+
+## Design goals
+
+1. **Traceable output.** Every paper and every statement can be followed back to an API response.
+2. **Independent skills.** Each step has typed inputs and outputs and its own tests.
+3. **Graceful degradation.** A failing source, a failing LLM call or a missing key reduces what the report contains and is written into the report; it does not crash the session.
+4. **Small and local.** No database server, no build step for the page, no background services.
+
+## Layers
+
+| Layer | Package | Responsibility |
+|---|---|---|
+| Interfaces | `ui/`, `cli.py`, `tools/mcp_server.py` | Collect a `ResearchRequest`, show progress, present a `ResearchReport`. |
+| Agent | `agent/research_agent.py` | Order the skills, pass data between them, collect limitations, save the session. |
+| Skills | `skills/` | One task each (see below). |
+| Providers | `providers/academic/`, `providers/llm/` | Talk to one external service and normalise its answers. |
+| Core | `core/` | Configuration, HTTP client, cache, session store, text safety, host allowlist, errors. |
+| Models | `models/` | Pydantic models shared by everything above. |
+
+Dependencies point downward only: skills do not know about the interfaces, and providers do not know about skills.
+
+## The pipeline
+
+`ResearchAgent.run(request, on_progress)` performs these stages and emits a `ProgressEvent` at each one.
+
+| # | Stage | Skill | Uses LLM | Result |
+|---|---|---|---|---|
+| 1 | Understand the topic | `skills/topic.py` | yes (heuristic fallback) | `TopicAnalysis`: scope, key concepts, synonyms, candidate queries, relevant sources |
+| 2 | Generate queries | `skills/queries.py` | no | Up to `MAX_SEARCH_QUERIES` cleaned, distinct queries; the user's own topic is always first |
+| 3 | Search | `skills/search.py` | no | Raw `Paper` records from every usable source, plus a `ProviderRun` log per source |
+| 3b | Older background works | agent + OpenAlex | no | A few highly cited works from before the window, marked `outside_window` |
+| 4 | De-duplicate and filter | `skills/dedupe.py`, `skills/search.py` | no | One `Paper` per work, with merged identifiers, sources and versions |
+| 5 | Score relevance | `skills/relevance.py` | yes (heuristic fallback) | A `RelevanceScore` on each candidate |
+| 6 | Select | agent | no | The top papers above the minimum score, at most `max_results` |
+| 7 | Verify citations | `skills/verify.py` | no | A `Verification` on each selected paper |
+| 8 | Summarise | `skills/summarize.py` | yes | A `PaperAnalysis` for each paper that has an abstract |
+| 9 | Synthesise and find gaps | `skills/synthesis.py`, `skills/gaps.py` | yes | A `Synthesis` with cited, labelled statements |
+| 10 | Report and save | `skills/report.py`, `skills/export.py`, `core/store.py` | no | `ResearchReport`, exports, saved session |
+
+### Search
+
+Each source runs its queries one after another (to respect its rate limit) while the sources run in parallel with each other. A source is skipped, with a recorded reason, when it is disabled, needs a key that is not set, or (for specialised sources such as Europe PMC) the topic analysis judged it outside the subject area. General sources are always searched. If a source answers with a rate-limit response (after the HTTP client's own bounded retries), PaperTrail stops sending it queries for the rest of the session. Any other failure is recorded against that query and the next query is tried.
+
+### De-duplication
+
+Records are grouped with a union-find over shared identifiers: DOI, arXiv ID (including arXiv DOIs), PubMed ID, PMC ID and OpenAlex ID. Titles are a fallback with deliberate caution: long normalised titles match on their own, medium-length titles also need the same first author, and short generic titles ("Editorial") never match by title. When a preprint and a published version fall into one group, the published record becomes the main one and both are kept under `versions`.
+
+### Relevance scoring
+
+To keep cost bounded, candidates are first ranked by a cheap keyword estimate and only the best are sent to the LLM (three times the number of papers requested, at least 30 and at most 100), in batches of ten. The model returns four sub-scores, a reason and matched concepts for each paper ID. Code clamps the sub-scores to 40/30/20/10, computes the total, assigns the band and records the evidence basis and confidence. A batch that fails, or a paper the model skipped, falls back to the keyword estimate and is labelled as such.
+
+### Verification
+
+| Situation | Check | Outcome |
+|---|---|---|
+| DOI found in Crossref (batch lookup) | Compare title, year and first author | `verified`, `partially-verified` (author differs) or `conflict` (title or year differs) |
+| DOI not in Crossref | Look it up in DataCite and compare | as above |
+| DOI in neither | Ask the doi.org handle service whether it is registered | `partially-verified` if registered, `conflict` if not |
+| Record came from Crossref, or is an arXiv record with an arXiv ID | The record is the registry's own | `verified` |
+| No DOI, found by two or more sources | Agreement between sources | `partially-verified` |
+| No DOI, one source | Nothing to check against | `unverified` |
+| Registry unreachable | Not checked | `unverified`, and the outage is listed in the report's limitations |
+
+Retraction and correction notices found in Crossref are copied onto the paper.
+
+### Synthesis and gap analysis
+
+The model receives a digest of each selected paper (ID, year, type, score, and the summary or an abstract excerpt) and returns structured sections. `CitationChecker` then converts `P`-IDs to reference numbers, drops unknown IDs, drops themes, reading-list entries and year entries that are left pointing at no retrieved paper, and relabels as *inferred* any statement that claimed to be *reported* but lost all its citations. What was removed or relabelled is noted in the report. Gap analysis runs in parallel with synthesis; every gap and future direction is forced to *inferred*.
+
+With no LLM, or fewer than two papers, the synthesis contains only counts by year and a note explaining why.
+
+## Shared services
+
+- **HTTP client** (`core/http.py`): one `httpx.AsyncClient` for all academic traffic. Enforces the allowlist and HTTPS, a minimum interval per host, a timeout, up to three attempts with backoff, a cap on server-requested waits, no redirects, and optional caching of successful responses.
+- **Cache** (`core/cache.py`): a single SQLite file under the data directory, with expiry. Used for API responses and LLM responses (keyed by provider, model, prompt and schema).
+- **Session store** (`core/store.py`): one JSON file per session under `<data dir>/sessions`.
+- **LLM interface** (`providers/llm/base.py`): `complete(system, user, schema)` returns a validated Pydantic object. Handles caching, a concurrency limit, call counting and a single retry for invalid output. Provider subclasses translate SDK errors into `LLMError` kinds.
+
+## Web interface
+
+`ui/app.py` is a FastAPI application.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` and `/static/*` | The single page and its script and stylesheet |
+| `GET /api/config` | Limits, defaults and which sources are usable. No secrets. |
+| `POST /api/research` | Validate the request and start a session (one at a time). Returns a job ID. |
+| `GET /api/research/{job_id}/events` | Server-sent events: real progress, then the final result |
+| `GET /api/sessions`, `GET`/`DELETE /api/sessions/{id}` | Saved sessions |
+| `GET /api/sessions/{id}/export?format=` | Markdown, CSV, JSON or BibTeX download |
+
+The page is plain HTML, CSS and JavaScript with no framework and no build step. A link of the form `/#session=<id>&tab=synthesis` reopens a saved session.
+
+## Error handling
+
+| Failure | What happens |
+|---|---|
+| Missing or inconsistent configuration | `ConfigError` with a message naming the variable; exit code 2 on the command line |
+| A source times out, rate-limits or returns nonsense | Recorded on that source's `ProviderRun`; the session continues with the others |
+| Every source fails, or nothing is found | An empty report that says so |
+| LLM key rejected | The session continues in search-only mode and says so |
+| An LLM call fails, is refused, or is cut off | That step falls back or is omitted; the reason is listed under limitations |
+| LLM output does not match the schema | One retry, then treated as a failed call |
+| Unexpected error in the web server | A generic message to the page; details go to the server log only |

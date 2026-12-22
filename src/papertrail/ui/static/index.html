@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PaperTrail</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <div>
+        <h1>PaperTrail</h1>
+        <p class="tagline">Follow the evidence. Discover the research.</p>
+      </div>
+      <p id="llm-status" class="chip" aria-live="polite">Loading configuration…</p>
+    </div>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="card" aria-labelledby="search-heading">
+      <h2 id="search-heading">Start a research session</h2>
+      <form id="research-form" novalidate>
+        <label for="topic">Research topic, question or problem statement</label>
+        <textarea id="topic" name="topic" rows="2" required minlength="3" maxlength="1000"
+          placeholder="e.g. Federated learning in medical imaging"></textarea>
+
+        <label for="question">Specific research question <span class="optional">(optional)</span></label>
+        <input id="question" name="question" type="text" maxlength="2000"
+          placeholder="e.g. How do methods cope with non-IID data across hospitals?">
+
+        <div class="grid-2">
+          <div>
+            <label for="years-back">How far back should I look? (years)</label>
+            <input id="years-back" name="years_back" type="number" min="0" max="100" step="1" value="2" required
+              aria-describedby="window-hint">
+            <p id="window-hint" class="hint"></p>
+          </div>
+          <div>
+            <label for="max-results">How many papers do you want?</label>
+            <input id="max-results" name="max_results" type="number" min="1" max="50" step="1" value="50" required
+              aria-describedby="max-hint">
+            <p id="max-hint" class="hint">Up to 50 per session.</p>
+          </div>
+        </div>
+
+        <details class="filters">
+          <summary>More filters</summary>
+          <div class="grid-2">
+            <div>
+              <label for="year-from">From year <span class="optional">(overrides “how far back”)</span></label>
+              <input id="year-from" name="year_from" type="number" min="1900" max="2100" step="1">
+            </div>
+            <div>
+              <label for="year-to">To year</label>
+              <input id="year-to" name="year_to" type="number" min="1900" max="2100" step="1">
+            </div>
+            <div>
+              <label for="min-relevance">Minimum relevance score: <output id="min-relevance-out" for="min-relevance">40</output></label>
+              <input id="min-relevance" name="min_relevance" type="range" min="0" max="100" step="5" value="40">
+            </div>
+            <div>
+              <label for="peer-review">Peer review</label>
+              <select id="peer-review" name="peer_review">
+                <option value="any">Any (preprints and published)</option>
+                <option value="exclude-preprints">Exclude preprints</option>
+                <option value="preprints-only">Preprints only</option>
+              </select>
+            </div>
+          </div>
+          <fieldset>
+            <legend>Publication types <span class="optional">(none ticked = all)</span></legend>
+            <div id="type-options" class="checks"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Academic sources <span class="optional">(none ticked = PaperTrail chooses)</span></legend>
+            <div id="source-options" class="checks"></div>
+          </fieldset>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="open-access" name="open_access_only"> Open access only</label>
+            <label class="check"><input type="checkbox" id="foundational" name="include_foundational" checked> Add a few older, highly cited works as background</label>
+            <label class="check"><input type="checkbox" id="use-cache" name="use_cache" checked> Reuse cached results</label>
+          </div>
+        </details>
+
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <button id="start-button" type="submit" class="primary">Start research</button>
+      </form>
+    </section>
+
+    <section id="progress-card" class="card" aria-labelledby="progress-heading" hidden>
+      <h2 id="progress-heading">Progress</h2>
+      <ol id="progress-list" class="progress-list" aria-live="polite"></ol>
+    </section>
+
+    <section id="results" aria-labelledby="results-heading" hidden>
+      <div class="card">
+        <div class="results-head">
+          <div>
+            <h2 id="results-heading" tabindex="-1">Results</h2>
+            <p id="results-meta" class="hint"></p>
+          </div>
+          <div class="exports" role="group" aria-label="Export this session">
+            <span class="hint">Export:</span>
+            <a id="export-markdown" class="button" download>Markdown</a>
+            <a id="export-bibtex" class="button" download>BibTeX</a>
+            <a id="export-csv" class="button" download>CSV</a>
+            <a id="export-json" class="button" download>JSON</a>
+          </div>
+        </div>
+        <p class="notice">Relevance scores are explainable estimates, not measures of research quality.
+          Summaries are written from abstracts only; PaperTrail has not read the full papers.</p>
+
+        <div class="tabs" role="tablist" aria-label="Result views">
+          <button role="tab" id="tab-top" aria-controls="panel-top" aria-selected="true">Most relevant</button>
+          <button role="tab" id="tab-year" aria-controls="panel-year" aria-selected="false" tabindex="-1">By year</button>
+          <button role="tab" id="tab-synthesis" aria-controls="panel-synthesis" aria-selected="false" tabindex="-1">Synthesis</button>
+          <button role="tab" id="tab-record" aria-controls="panel-record" aria-selected="false" tabindex="-1">Search record</button>
+        </div>
+      </div>
+
+      <div id="panel-top" role="tabpanel" aria-labelledby="tab-top" tabindex="0">
+        <div class="toolbar">
+          <label for="sort">Sort by</label>
+          <select id="sort">
+            <option value="relevance">Relevance</option>
+            <option value="newest">Newest first</option>
+            <option value="citations">Citation count</option>
+          </select>
+        </div>
+        <div id="top-list"></div>
+      </div>
+      <div id="panel-year" role="tabpanel" aria-labelledby="tab-year" tabindex="0" hidden></div>
+      <div id="panel-synthesis" role="tabpanel" aria-labelledby="tab-synthesis" tabindex="0" hidden></div>
+      <div id="panel-record" role="tabpanel" aria-labelledby="tab-record" tabindex="0" hidden></div>
+    </section>
+
+    <section class="card" aria-labelledby="sessions-heading">
+      <h2 id="sessions-heading">Saved sessions</h2>
+      <ul id="session-list" class="session-list"></ul>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <p>PaperTrail <span id="version"></span> runs on your machine. Metadata comes from the academic sources
+      named on each paper. Always check the original publication before citing.</p>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
