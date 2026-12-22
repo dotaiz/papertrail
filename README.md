@@ -390,6 +390,8 @@ What has been validated against live services is listed in [`docs/validation.md`
 | Few or no papers | Widen the year range, lower the minimum relevance, or reword the topic. Without an LLM key, relevance is a keyword match, so the wording of the topic matters much more. |
 | "rate limit" beside a source in the search record | PaperTrail carried on without that source. Try again later; for OpenAlex, a free `OPENALEX_API_KEY` raises the limit. |
 | A session takes several minutes | That is normal for 50 papers. The progress list shows which stage it is on. |
+| `?` in place of some characters in the terminal | Your terminal cannot show those characters. The exported files are complete: they are always written as UTF-8. |
+| Accented letters look wrong when the CSV is opened in Excel | The file is UTF-8 and Excel has guessed another encoding. In Excel use **Data > From Text/CSV** and choose UTF-8, or open the file in LibreOffice or Google Sheets. |
 | The first run after an update behaves oddly | Run `pip install -e .` again in the project folder, then restart `papertrail serve`. |
 
 `papertrail check` is the quickest way to see what is and is not working. Add `-v` before any command (`papertrail -v research ...`) for more detail.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import shutil
 import string
@@ -122,6 +123,53 @@ def test_cli_research_command_end_to_end(monkeypatch, tmp_path, capsys):
     )
     assert (out_dir / f"papertrail-{session_id}.csv").is_file()
     assert cli.main(["--env-file", str(tmp_path / "none.env"), "export", "nope"]) == 1
+
+
+def fake_session(monkeypatch, tmp_path):
+    for name in ("LLM_PROVIDER", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("PAPERTRAIL_DATA_DIR", str(tmp_path / "data"))
+
+    def agent_with_fake_network(settings, **kwargs):
+        return ResearchAgent(settings, http=make_http(default_routes()), llm=FakeLLM(), **kwargs)
+
+    monkeypatch.setattr("papertrail.agent.research_agent.ResearchAgent", agent_with_fake_network)
+    return ["--env-file", str(tmp_path / "none.env"), "research", "-y", "-n", "5", "-f", "md"]
+
+
+def test_a_terminal_that_cannot_show_a_character_does_not_stop_the_session(monkeypatch, tmp_path):
+    """A title can hold any character. A Windows code page, which Python uses there when
+    the output goes to a file or another program, cannot encode most of them."""
+    argv = fake_session(monkeypatch, tmp_path)
+    raw = io.BytesIO()
+    terminal = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", terminal)
+    topic = "federated learning in medical imaging with \u03b2-divergence"
+    code = cli.main([*argv, topic, "-o", str(tmp_path / "out")])
+    terminal.flush()
+    printed = raw.getvalue().decode("cp1252")
+
+    assert code == 0
+    assert "with ?-divergence" in printed and "Report ready: 5 papers" in printed
+    report = next((tmp_path / "out").glob("*.md")).read_text(encoding="utf-8")
+    assert "\u03b2-divergence" in report  # the files are UTF-8 whatever the terminal is
+
+
+def test_the_report_is_written_before_the_results_are_printed(monkeypatch, tmp_path):
+    """Whatever goes wrong while printing the results, the files are already there."""
+
+    class TerminalThatGoesAway(io.StringIO):
+        def write(self, text: str) -> int:
+            if "Limitations of this search" in text:
+                raise BrokenPipeError
+            return super().write(text)
+
+    argv = fake_session(monkeypatch, tmp_path)
+    monkeypatch.setattr("sys.stdout", TerminalThatGoesAway())
+    with pytest.raises(BrokenPipeError):
+        cli.main([*argv, "federated learning in medical imaging", "-o", str(tmp_path / "out")])
+    assert [p.suffix for p in (tmp_path / "out").iterdir()] == [".md"]
 
 
 def test_cli_says_when_the_sources_cannot_be_reached(monkeypatch, tmp_path, capsys):

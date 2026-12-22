@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import sys
 from pathlib import Path
@@ -265,10 +266,14 @@ async def run_research(args: argparse.Namespace, settings: Settings) -> int:
         report = await agent.run(request, on_progress)
     finally:
         await agent.aclose()
+    # The files are written before the results are printed, so that nothing the terminal
+    # does with the text below can cost the user the report.
+    paths = (
+        [] if report.search_failed else write_exports(report, args.format, Path(args.output_dir))
+    )
     print_summary(report)
     if report.search_failed:
         return 1
-    paths = write_exports(report, args.format, Path(args.output_dir))
     print("\nSaved:")
     for path in paths:
         print(f"  {path}")
@@ -362,8 +367,22 @@ async def run_check(settings: Settings) -> int:
     return 1 if failures else 0
 
 
+def print_what_the_terminal_can_show() -> None:
+    """Replace a character the terminal cannot show instead of failing on it.
+
+    A title can hold any character. An output encoding that lacks one (a Windows code
+    page, used there whenever the output goes to a file or to another program) would
+    otherwise end a finished session with an error.
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        with contextlib.suppress(ValueError, OSError):  # a closed or unusual stream
+            reconfigure(errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    print_what_the_terminal_can_show()
     try:
         settings = load_settings(args.env_file)
     except ConfigError as exc:

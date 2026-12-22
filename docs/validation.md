@@ -50,7 +50,7 @@ On the final code unless the entry says otherwise.
 
 ## Automated tests
 
-The default `pytest` run contains 380 tests and uses no network and no API keys. All 380 pass on the macOS development machine. From a fresh clone, in Linux containers, the run passes on Python 3.11, 3.12, 3.13, 3.14 and 3.15 together with `ruff check`, `ruff format --check` and `mypy --strict`. One of the 380 runs the web page's own code and needs Node.js: it is skipped in a container without Node.js and passes in one that has it. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
+The default `pytest` run contains 382 tests and uses no network and no API keys. All 382 pass on the macOS development machine. From a fresh clone, in Linux containers, the run passes on Python 3.11, 3.12, 3.13, 3.14 and 3.15 together with `ruff check`, `ruff format --check` and `mypy --strict`. One of the 382 runs the web page's own code and needs Node.js: it is skipped in a container without Node.js and passes in one that has it. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
 
 The GitHub Actions workflow in `.github/workflows/` runs those same commands. It has not run on GitHub yet, because the project had not been pushed when this page was written; the result above comes from running its steps locally in containers.
 
@@ -88,7 +88,7 @@ A second reviewer was given the code, without the author's conclusions, and aske
 ## Not covered
 
 - Semantic Scholar against the live service.
-- Windows. Development was on macOS and the automated checks ran on Linux.
+- Windows. Development was on macOS and the automated checks ran on Linux. One Windows condition was simulated on macOS: with the output encoding Python uses there when output goes to a file or another program (cp1252), the command line used to stop at the end of a session without writing its files. That is fixed and tested, and a live search-only session now finishes under that encoding, printing `?` for the characters it lacks.
 - Browsers other than Chrome.
 - The GitHub Actions workflow on GitHub itself.
 - OpenAlex's allowance actually running out, and Anthropic's refusal fallback actually being used.
