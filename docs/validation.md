@@ -34,6 +34,7 @@ On the final code unless the entry says otherwise.
 |---|---|
 | Command line, full session with Anthropic | Live. 15 papers in about three minutes: 315 records from four sources, 237 unique works, 70 assessed, 15 selected, 14 verified and 1 partially verified, 15 abstracts summarised, 13 LLM calls. The report is [`examples/sample-report.md`](../examples/sample-report.md). |
 | Command line, full session with OpenAI | Live. 8 papers in 70 seconds: 164 records, 119 unique works, 52 assessed, 8 verified, 11 LLM calls. |
+| Command line, the two opening questions | Live in a terminal session. PaperTrail asked how many years back to look and how many papers were wanted; the answers 1 and 3 gave a session for 2025 to 2026 with 3 papers. |
 | Command line, search-only mode (no LLM) | Live. 50 papers in 23 seconds: 407 records from four sources, 379 unique works, 107 assessed, 49 verified and 1 partially verified. |
 | A repeated session reuses its LLM answers | Live. The same 5-paper request was run twice against one data folder: 10 LLM calls and 75 seconds the first time, no calls and 1 second the second, with the same papers, scores and overview and a note in the report saying that 10 answers were reused. |
 | Web interface | Live, driven through the real page in headless Chrome. A saved 15-paper session was opened and its four tabs rendered; the 167 citations inside statements were buttons, and clicking one moved to that paper. All four exports were downloaded by clicking their links. A new 5-paper session was started from the form, 15 progress messages arrived over the event stream, and it finished in 67 seconds. That session was then deleted from the page. The browser reported no script errors. |
@@ -49,11 +50,16 @@ On the final code unless the entry says otherwise.
 
 ## Automated tests
 
-The default `pytest` run contains 380 tests and uses no network and no API keys. From a fresh clone it passes on Python 3.11, 3.12, 3.13 and 3.14 in Linux containers, together with `ruff check`, `ruff format --check` and `mypy --strict`, and it was developed on macOS. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
+The default `pytest` run contains 380 tests and uses no network and no API keys. All 380 pass on the macOS development machine. From a fresh clone, in Linux containers, the run passes on Python 3.11, 3.12, 3.13, 3.14 and 3.15 together with `ruff check`, `ruff format --check` and `mypy --strict`. One of the 380 runs the web page's own code and needs Node.js: it is skipped in a container without Node.js and passes in one that has it. The tests pin "this year" to 2026, so they do not start failing as the calendar moves on.
 
 The GitHub Actions workflow in `.github/workflows/` runs those same commands. It has not run on GitHub yet, because the project had not been pushed when this page was written; the result above comes from running its steps locally in containers.
 
-Library versions used for the live runs: openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168, mcp 2.4. Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these. The tests also pass with the oldest versions `pyproject.toml` allows for httpx (0.27), python-dotenv (1.0), fastapi (0.110) and pydantic (2.7).
+Library versions:
+
+- The live sessions recorded on this page ran with openai 3.74, anthropic 2.24, httpx 0.29, pydantic 2.14, fastapi 0.168 and mcp 2.4.
+- A fresh install on 22 December 2026 brings openai 3.75 and anthropic 2.25. With those, `papertrail check` passed for both providers and one 5-paper session ran with each (`claude-haiku-5-5` and `gpt-5.4-mini`, 10 LLM calls each).
+- With the oldest versions `pyproject.toml` allows (httpx 0.27, python-dotenv 1.0, fastapi 0.110, pydantic 2.7, uvicorn 0.29, openai 3.74, anthropic 2.24) the tests pass, `papertrail check` reaches the four sources, and a live search-only session runs through the web server with its progress stream and all four exports. No LLM call was made in that set-up. The MCP extra is not part of it: `mcp` itself needs pydantic 2.12 or newer.
+- Older versions of the two LLM SDKs have not been tried, which is why `pyproject.toml` requires at least these.
 
 Installation was checked three ways in Linux containers: the Quick start commands from the README exactly as written, with no API key; an editable install with the development extras; and a regular (non-editable) install from a built wheel, which has to ship the web page's files.
 

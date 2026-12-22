@@ -15,7 +15,7 @@ cp .env.example .env        # optional; only needed for live runs
 
 ## Before you open a pull request
 
-Run all four. CI runs the same commands on Python 3.11, 3.12 and 3.13.
+Run all four. CI runs the same commands on Python 3.11 to 3.15.
 
 ```bash
 ruff check src tests
