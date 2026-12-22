@@ -242,7 +242,7 @@ async def test_enrichment_looks_up_missing_papers_and_venues():
 @anyio
 async def test_enrichment_batches_large_pools():
     provider = openalex(openalex_router(search=[]))
-    papers = [make_paper(f"Example paper {i}", doi=f"10.1/p{i}") for i in range(120)]
+    papers = [make_paper(f"Example paper {i}", doi=f"10.1234/p{i}") for i in range(120)]
     await enrich_impact(papers, provider)
     sizes = [len(c.url.params["filter"].split("|")) for c in provider.http.calls]
     assert sizes == [50, 50, 20]
@@ -255,7 +255,8 @@ async def test_spent_openalex_allowance_fails_fast_and_says_what_to_do():
 
     keyless = openalex(exhausted)
     papers = [
-        make_paper(f"Example paper {i}", doi=f"10.1/p{i}", citation_count=None) for i in range(120)
+        make_paper(f"Example paper {i}", doi=f"10.1234/p{i}", citation_count=None)
+        for i in range(120)
     ]
     notes = await enrich_impact(papers, keyless)
     assert len(keyless.http.calls) == 1  # no retries, no further batches, no venue request
@@ -269,9 +270,9 @@ async def test_spent_openalex_allowance_fails_fast_and_says_what_to_do():
 
 @anyio
 async def test_without_openalex_levels_rest_on_plain_counts_and_say_so():
-    unknown = make_paper("Example paper A", doi="10.1/a", citation_count=None)
+    unknown = make_paper("Example paper A", doi="10.1234/a", citation_count=None)
     counted = make_paper(
-        "Example paper B", doi="10.1/b", citation_count=73, citation_source="Crossref"
+        "Example paper B", doi="10.1234/b", citation_count=73, citation_source="Crossref"
     )
     notes = await enrich_impact([unknown, counted], None)
     assert "OpenAlex was not among the sources" in notes[0] and "citation counts" in notes[0]
@@ -362,7 +363,7 @@ def test_correction_and_retraction_notices_are_not_treated_as_papers():
     assert [t for t in notices if not is_notice(t)] == []
     assert [t for t in research if is_notice(t)] == []
 
-    papers = [make_paper(title, doi=f"10.1/{i}") for i, title in enumerate(notices + research)]
+    papers = [make_paper(title, doi=f"10.1234/{i}") for i, title in enumerate(notices + research)]
     kept = apply_request_filters(
         papers, ResearchRequest(topic="topic x", year_from=2024, year_to=2026)
     )

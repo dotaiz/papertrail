@@ -90,20 +90,24 @@ def test_arxiv_doi_matches_arxiv_identifier():
 
 def test_title_matching_rules():
     # Same long title, different DOIs and punctuation: one work.
-    a = make_paper(LONG_TITLE, doi="10.1/a")
+    a = make_paper(LONG_TITLE, doi="10.1234/a")
     b = make_paper(LONG_TITLE.upper() + "!", doi=None, source="europepmc")
     assert len(deduplicate([a, b])) == 1
     # Generic short titles are never merged on title alone.
-    e1 = make_paper("Editorial", doi="10.1/e1", authors=("A One",))
-    e2 = make_paper("Editorial", doi="10.1/e2", authors=("B Two",))
+    e1 = make_paper("Editorial", doi="10.1234/e1", authors=("A One",))
+    e2 = make_paper("Editorial", doi="10.1234/e2", authors=("B Two",))
     assert len(deduplicate([e1, e2])) == 2
     # Medium-length titles need the same first author.
-    m1 = make_paper("Federated learning: a short survey", doi="10.1/m1", authors=("Ada Example",))
-    m2 = make_paper("Federated learning: a short survey", doi="10.1/m2", authors=("Bob Other",))
+    m1 = make_paper(
+        "Federated learning: a short survey", doi="10.1234/m1", authors=("Ada Example",)
+    )
+    m2 = make_paper("Federated learning: a short survey", doi="10.1234/m2", authors=("Bob Other",))
     m3 = make_paper("Federated learning: a short survey", doi=None, authors=("Example, Ada",))
     assert len(deduplicate([m1, m2, m3])) == 2
     # A formula spaced differently by two sources does not make two works.
-    f1 = make_paper("Ionic conductivity in the model solid electrolyte Li15P4S16Cl3", doi="10.1/f")
+    f1 = make_paper(
+        "Ionic conductivity in the model solid electrolyte Li15P4S16Cl3", doi="10.1234/f"
+    )
     f2 = make_paper(
         "Ionic conductivity in the model solid electrolyte Li 15 P 4 S 16 Cl 3",
         doi=None,
@@ -113,27 +117,27 @@ def test_title_matching_rules():
 
 
 def test_distinct_papers_stay_distinct_and_retraction_survives_merge():
-    a = make_paper("Example paper about topic alpha in depth", doi="10.1/a")
-    b = make_paper("Example paper about topic beta in depth", doi="10.1/b")
+    a = make_paper("Example paper about topic alpha in depth", doi="10.1234/a")
+    b = make_paper("Example paper about topic beta in depth", doi="10.1234/b")
     c = make_paper(
         "Example paper about topic alpha in depth",
-        doi="10.1/a",
+        doi="10.1234/a",
         source="europepmc",
         is_retracted=True,
     )
     merged = deduplicate([a, b, c])
     assert len(merged) == 2
-    assert next(p for p in merged if p.doi == "10.1/a").is_retracted is True
+    assert next(p for p in merged if p.doi == "10.1234/a").is_retracted is True
 
 
 def test_request_filters():
     papers = [
-        make_paper("In window article", doi="10.1/1", year=2025),
-        make_paper("Too old article", doi="10.1/2", year=2019),
-        make_paper("Old but foundational", doi="10.1/3", year=2017, outside_window=True),
-        make_paper("A preprint", doi="10.1/4", year=2025, ptype=PublicationType.PREPRINT),
-        make_paper("Open one", doi="10.1/5", year=2025, is_open_access=True),
-        make_paper("Unknown year", doi="10.1/6", year=None),
+        make_paper("In window article", doi="10.1234/1", year=2025),
+        make_paper("Too old article", doi="10.1234/2", year=2019),
+        make_paper("Old but foundational", doi="10.1234/3", year=2017, outside_window=True),
+        make_paper("A preprint", doi="10.1234/4", year=2025, ptype=PublicationType.PREPRINT),
+        make_paper("Open one", doi="10.1234/5", year=2025, is_open_access=True),
+        make_paper("Unknown year", doi="10.1234/6", year=None),
     ]
 
     def titles(**kwargs):

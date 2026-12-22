@@ -6,18 +6,58 @@ import html
 import re
 import secrets
 import unicodedata
+from urllib.parse import quote, urlsplit
 
-_TAG_RE = re.compile(r"<[^>]{1,200}>")
-# Inline formatting and MathML carry no word break: "Li<sub>15</sub>P" is one word.
+# Markup that academic sources put into titles and abstracts: HTML, JATS (Crossref) and
+# MathML. Only these names are treated as tags. A "<" that starts anything else, as in
+# "p <0.05" or "eGFR <30 versus >60", is ordinary text and stays.
+_INLINE_NAMES = (
+    "a|abbr|b|bdi|bdo|bold|cite|code|del|em|email|ext-link|font|i|inf|inline-formula|ins"
+    "|italic|kbd|mark|monospace|named-content|nobr|overline|q|roman|s|samp|sans-serif|sc|scp"
+    "|small|span|strike|strong|styled-content|sub|sup|tex-math|tt|u|underline|uri|var|wbr|xref"
+    # MathML: the pieces of a formula belong to one word
+    "|math|maction|menclose|merror|mfenced|mfrac|mi|mmultiscripts|mn|mo|mover|mpadded"
+    "|mphantom|mprescripts|mroot|mrow|ms|mspace|msqrt|mstyle|msub|msubsup|msup|mtable|mtd"
+    "|mtext|mtr|munder|munderover|semantics|annotation|annotation-xml"
+)
+_BLOCK_NAMES = (
+    "abstract|ack|alternatives|article|aside|attrib|bio|blockquote|body|boxed-text|br|break"
+    "|caption|center|col|colgroup|dd|def|def-item|def-list|disp-formula|disp-quote|div|dl|dt"
+    "|fig|figcaption|figure|fn|fn-group|footer|graphic|h[1-6]|head|header|hr|html"
+    "|inline-graphic|kwd|kwd-group|label|li|list|list-item|main|media|nav|ol|p|pre|ref"
+    "|ref-list|sec|section|statement|supplementary-material|table|table-wrap|tbody|td|term"
+    "|tfoot|th|thead|title|tr|trans-abstract|ul"
+)
+# Names that never occur in scholarly prose; these go whatever follows the name.
+_ACTIVE_NAMES = "audio|embed|iframe|img|object|script|style|svg|video"
+# Real markup writes attributes as name="value". Demanding that keeps a comparison such
+# as "a <b and c> d" from being taken for a tag.
+_ATTRIBUTES = r"""(?:\s+[a-zA-Z_:][-\w:.]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))*\s*/?"""
 _INLINE_TAG_RE = re.compile(
-    r"</?(?:(?:jats:)?(?:i|b|em|strong|sub|sup|inf|sc|scp|u|tt|small|span|italic|bold"
-    r"|underline|monospace)|mml:[a-z]+)(?:\s[^>]{0,200})?/?>",
+    rf"</?(?:(?:jats:)?(?:{_INLINE_NAMES})|mml:[a-z][\w-]*){_ATTRIBUTES}>", re.IGNORECASE
+)  # no word break: "Li<sub>15</sub>P" is one word
+_BLOCK_TAG_RE = re.compile(
+    rf"</?(?:(?:jats:)?(?:{_BLOCK_NAMES})|jats:[a-z][\w-]*){_ATTRIBUTES}>"
+    rf"|</?(?:{_ACTIVE_NAMES})\b[^<>]*>",
     re.IGNORECASE,
 )
+_MARKUP_PASSES = 10  # "&amp;lt;i&amp;gt;" and "<<i></i>script>" each need more than one
 _DIGIT_RUN_RE = re.compile(r"\d+|\D+")
 _WS_RE = re.compile(r"\s+")
-_CONTROL_RE = re.compile(
-    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]"
+# Characters a reader cannot see but a language model can: control characters, the
+# code points Unicode calls "default ignorable" (zero-width and direction marks, soft
+# hyphen, fillers, variation selectors, the "tag" block), private-use code points,
+# noncharacters and lone surrogates (which cannot be written to a UTF-8 file at all).
+_HIDDEN_RE = re.compile(
+    "["
+    "\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f"
+    "\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164"
+    "\ud800-\udfff\ue000-\uf8ff\ufdd0-\ufdef"
+    "\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\ufffe\uffff"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff\U000f0000-\U0010ffff"
+    "]"
 )
 # Scripts written without spaces between words: Thai, Lao, Myanmar, Khmer, Japanese kana
 # and CJK ideographs. Keyword matching cuts runs of these into overlapping pairs.
@@ -103,15 +143,24 @@ _INJECTION_PATTERNS = [
 ]
 
 
-def clean_text(value: str | None, max_length: int | None = None) -> str | None:
-    """Turn provider text (may contain HTML/JATS markup) into plain, safe text."""
-    if not value:
-        return None
-    text = html.unescape(value)
-    text = _INLINE_TAG_RE.sub("", text)
-    text = _TAG_RE.sub(" ", text)
+def clean_text(value: object, max_length: int | None = None) -> str | None:
+    """Turn text from a provider or a model into plain text.
+
+    Removes HTML, JATS and MathML markup, decodes character entities and drops
+    characters that cannot be seen. Everything else is kept as written, including
+    "<" and ">" used as comparison signs. The result is plain text, not safe HTML or
+    Markdown: whatever writes it out is responsible for escaping it.
+    """
+    if not value or not isinstance(value, str):
+        return None  # providers occasionally send a number or a list where text belongs
+    text = value
+    for _ in range(_MARKUP_PASSES):
+        before = text
+        text = _HIDDEN_RE.sub("", html.unescape(text))
+        text = _BLOCK_TAG_RE.sub(" ", _INLINE_TAG_RE.sub("", text))
+        if text == before:
+            break
     text = unicodedata.normalize("NFC", text)
-    text = _CONTROL_RE.sub("", text)
     text = _WS_RE.sub(" ", text).strip()
     if not text:
         return None
@@ -184,8 +233,19 @@ def title_similarity(a: str, b: str) -> float:
     return len(ta & tb) / len(ta | tb)
 
 
+MAX_DOI_CHARS = 300
+MAX_URL_CHARS = 2000
+# Printable ASCII without the characters that separate values in an API filter or that
+# open and close things in the formats PaperTrail writes: space " ' , \ ` { | }
+_DOI_RE = re.compile(r"10\.\d{4,9}/[!#-&(-+\--\[\]-_a-z~]+")
+
+
 def normalize_doi(doi: object) -> str | None:
-    """Return a bare lowercase DOI (``10.xxxx/...``) or None if it is not DOI-shaped."""
+    """Return a bare lowercase DOI (``10.xxxx/...``) or None if it is not DOI-shaped.
+
+    A DOI is put into API filters, URL paths and exported files, so one that carries
+    a separator or a "../" step is refused here, once, and is treated as no DOI.
+    """
     if not doi or not isinstance(doi, str):
         return None  # providers occasionally send a list or a number here
     value = doi.strip().lower()
@@ -193,13 +253,48 @@ def normalize_doi(doi: object) -> str | None:
         if value.startswith(prefix):
             value = value[len(prefix) :]
     value = value.strip().rstrip(".")
-    return value if re.fullmatch(r"10\.\d{4,9}/\S+", value) else None
+    if len(value) > MAX_DOI_CHARS or not _DOI_RE.fullmatch(value):
+        return None
+    if any(step in (".", "..") for step in value.split("/")):
+        return None
+    return value
+
+
+def doi_url(doi: str) -> str:
+    """The resolver link for a DOI, with every character that could end the link encoded."""
+    return "https://doi.org/" + quote(doi, safe="/:;.-_~!$&*+=@")
+
+
+def http_url(value: object) -> str | None:
+    """Return ``value`` if it is a plain http(s) link, made safe to write anywhere; else None.
+
+    Links arrive from external records. Anything but http and https is dropped
+    ("javascript:", "file:", links carrying a user name), and characters that would end
+    a link in Markdown, BibTeX or HTML are percent-encoded.
+    """
+    if not isinstance(value, str):
+        return None
+    url = _HIDDEN_RE.sub("", value).strip()
+    if not url or len(url) > MAX_URL_CHARS:
+        return None
+    url = quote(url, safe="-._~:/?#[]@!$&*+,;=%")
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not host or "@" in parts.netloc:
+        return None
+    return url
 
 
 def find_injection_markers(text: str | None) -> list[str]:
     """Return instruction-like phrases found in external text (empty if none)."""
     if not text:
         return []
+    # Compare what a model would read: no invisible characters, and look-alike letter
+    # forms (full-width, mathematical bold and the like) folded to plain ones.
+    text = _WS_RE.sub(" ", unicodedata.normalize("NFKC", _HIDDEN_RE.sub("", text)))
     found = []
     for pattern in _INJECTION_PATTERNS:
         match = pattern.search(text)

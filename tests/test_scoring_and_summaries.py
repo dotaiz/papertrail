@@ -68,9 +68,9 @@ async def test_llm_scores_are_clamped_and_total_is_computed_in_code():
 
 async def test_evidence_basis_and_confidence_follow_available_text():
     papers = [
-        make_paper("Long abstract paper title", doi="10.1/a"),
-        make_paper("Short abstract paper title", doi="10.1/b", abstract="Brief."),
-        make_paper("No abstract paper title", doi="10.1/c", abstract=None),
+        make_paper("Long abstract paper title", doi="10.1234/a"),
+        make_paper("Short abstract paper title", doi="10.1234/b", abstract="Brief."),
+        make_paper("No abstract paper title", doi="10.1234/c", abstract=None),
     ]
     await score_papers(FakeLLM(), papers, REQUEST, ANALYSIS)
     assert [p.relevance.confidence for p in papers] == ["high", "medium", "low"]
@@ -80,7 +80,7 @@ async def test_evidence_basis_and_confidence_follow_available_text():
 
 async def test_papers_are_batched_and_ids_are_unique_across_batches():
     papers = [
-        make_paper(f"Example paper number {i} on imaging", doi=f"10.1/{i}") for i in range(23)
+        make_paper(f"Example paper number {i} on imaging", doi=f"10.1234/{i}") for i in range(23)
     ]
     llm = FakeLLM()
     await score_papers(llm, papers, REQUEST, ANALYSIS)
@@ -95,8 +95,8 @@ async def test_missing_and_unknown_ids_fall_back_to_the_heuristic():
         "ScoreBatchOutput": lambda system, user: {"scores": [score_output("P2"), score_output("P99"), score_output("oops")]}
     })  # fmt: skip
     papers = [
-        make_paper("Example one about imaging", doi="10.1/1"),
-        make_paper("Example two about imaging", doi="10.1/2"),
+        make_paper("Example one about imaging", doi="10.1234/1"),
+        make_paper("Example two about imaging", doi="10.1234/2"),
     ]
     limitations = await score_papers(llm, papers, REQUEST, ANALYSIS)
     assert papers[0].relevance.method == "lexical-heuristic"
@@ -117,9 +117,9 @@ async def test_a_failed_batch_degrades_to_the_heuristic(kind):
 
 
 async def test_without_an_llm_scores_are_lexical_and_labelled():
-    on_topic = make_paper("Federated learning for medical imaging segmentation", doi="10.1/a")
+    on_topic = make_paper("Federated learning for medical imaging segmentation", doi="10.1234/a")
     off_topic = make_paper(
-        "Soil chemistry of alpine meadows", doi="10.1/b", abstract="Nitrogen cycles in soil."
+        "Soil chemistry of alpine meadows", doi="10.1234/b", abstract="Nitrogen cycles in soil."
     )
     await score_papers(None, [on_topic, off_topic], REQUEST, ANALYSIS)
     assert on_topic.relevance.total > off_topic.relevance.total
@@ -130,9 +130,11 @@ async def test_without_an_llm_scores_are_lexical_and_labelled():
 
 def test_lexical_score_ignores_citations_and_prerank_prefers_relevant_papers():
     famous = make_paper(
-        "Soil chemistry of alpine meadows", doi="10.1/a", citation_count=100000, abstract=None
+        "Soil chemistry of alpine meadows", doi="10.1234/a", citation_count=100000, abstract=None
     )
-    relevant = make_paper("Federated learning in medical imaging", doi="10.1/b", citation_count=0)
+    relevant = make_paper(
+        "Federated learning in medical imaging", doi="10.1234/b", citation_count=0
+    )
     assert (
         lexical_score(relevant, REQUEST, ANALYSIS).total
         > lexical_score(famous, REQUEST, ANALYSIS).total
@@ -144,21 +146,21 @@ def test_keyword_estimate_works_for_topics_in_unspaced_scripts():
     chinese = ResearchRequest(topic="联邦学习 医学影像", year_from=2024, year_to=2026)
     analysis = heuristic_analysis(chinese)
     assert analysis.key_concepts == ["联邦学习", "医学影像"]  # shown whole, not as character pairs
-    on_topic = make_paper("基于联邦学习的医学影像分割方法", doi="10.1/zh1", abstract=None)
-    off_topic = make_paper("高原草甸土壤化学研究", doi="10.1/zh2", abstract=None)
+    on_topic = make_paper("基于联邦学习的医学影像分割方法", doi="10.1234/zh1", abstract=None)
+    off_topic = make_paper("高原草甸土壤化学研究", doi="10.1234/zh2", abstract=None)
     assert lexical_score(on_topic, chinese, analysis).total >= 60
     assert lexical_score(off_topic, chinese, analysis).total == 0
 
 
 def test_prerank_keeps_places_for_well_cited_candidates():
     strong = [
-        make_paper(f"Federated learning in medical imaging, study {i}", doi=f"10.1/s{i}")
+        make_paper(f"Federated learning in medical imaging, study {i}", doi=f"10.1234/s{i}")
         for i in range(4)
     ]
-    landmark = make_paper("A benchmark for hospital models", doi="10.1/l", citation_count=900)
-    cited = make_paper("Privacy in distributed training", doi="10.1/c", citation_count=40)
-    barely = make_paper("Notes on distributed training", doi="10.1/b", citation_count=9)
-    no_abstract = make_paper("Clinical models", doi="10.1/n", citation_count=5000, abstract=None)
+    landmark = make_paper("A benchmark for hospital models", doi="10.1234/l", citation_count=900)
+    cited = make_paper("Privacy in distributed training", doi="10.1234/c", citation_count=40)
+    barely = make_paper("Notes on distributed training", doi="10.1234/b", citation_count=9)
+    no_abstract = make_paper("Clinical models", doi="10.1234/n", citation_count=5000, abstract=None)
     papers = [*strong, barely, cited, no_abstract, landmark]
 
     # Without reserved places the pool is keyword matches only.
@@ -208,7 +210,7 @@ async def test_prompt_injection_in_an_abstract_is_contained():
 
 async def test_summaries_only_for_papers_with_abstracts():
     with_abstract = make_paper(ref=1)
-    without = make_paper("Example title-only record", doi="10.1/none", abstract=None, ref=2)
+    without = make_paper("Example title-only record", doi="10.1234/none", abstract=None, ref=2)
     llm = FakeLLM()
     limitations = await summarize_papers(llm, [with_abstract, without], REQUEST)
     assert (
@@ -260,7 +262,8 @@ def test_grounding_check_handles_formatting():
 
 async def test_failed_or_partial_summary_batches_are_reported():
     papers = [
-        make_paper(f"Example paper {i} with abstract", doi=f"10.1/{i}", ref=i) for i in range(1, 4)
+        make_paper(f"Example paper {i} with abstract", doi=f"10.1234/{i}", ref=i)
+        for i in range(1, 4)
     ]
     failing = FakeLLM(fail={"SummaryBatchOutput": LLMError("refusal", "declined")})
     limitations = await summarize_papers(failing, papers, REQUEST)

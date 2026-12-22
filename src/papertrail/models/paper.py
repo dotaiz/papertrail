@@ -8,7 +8,21 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from papertrail.core.text import http_url, normalize_doi
+
+# Far beyond anything a real record needs; a record that exceeds them is broken or hostile.
+MAX_TITLE_CHARS = 1000
+MAX_VENUE_CHARS = 500
+MAX_NAME_CHARS = 300
+MAX_ABSTRACT_CHARS = 20_000
+
+
+def _shorten(value: str | None, limit: int) -> str | None:
+    if value is not None and len(value) > limit:
+        return value[: limit - 1].rstrip() + "…"
+    return value
 
 
 class PublicationType(StrEnum):
@@ -59,6 +73,11 @@ class Author(BaseModel):
     name: str
     orcid: str | None = None
 
+    @field_validator("name")
+    @classmethod
+    def _bounded_name(cls, value: str) -> str:
+        return _shorten(value, MAX_NAME_CHARS) or ""
+
 
 class PaperVersion(BaseModel):
     """One retrieved record of a work (a work may exist as preprint and published article)."""
@@ -69,6 +88,16 @@ class PaperVersion(BaseModel):
     doi: str | None = None
     url: str | None = None
     venue: str | None = None
+
+    @field_validator("doi")
+    @classmethod
+    def _plain_doi(cls, value: str | None) -> str | None:
+        return normalize_doi(value)
+
+    @field_validator("url")
+    @classmethod
+    def _web_link(cls, value: str | None) -> str | None:
+        return http_url(value)
 
 
 class Verification(BaseModel):
@@ -176,6 +205,33 @@ class Paper(BaseModel):
     relevance: RelevanceScore | None = None
     impact: ImpactSignals | None = None
     analysis: PaperAnalysis | None = None
+
+    # External records pass through here whatever provider they came from, so this is
+    # where identifiers and links are held to a safe shape and text to a sane length.
+    @field_validator("doi")
+    @classmethod
+    def _plain_doi(cls, value: str | None) -> str | None:
+        return normalize_doi(value)
+
+    @field_validator("url", "open_access_url")
+    @classmethod
+    def _web_link(cls, value: str | None) -> str | None:
+        return http_url(value)
+
+    @field_validator("title")
+    @classmethod
+    def _bounded_title(cls, value: str) -> str:
+        return _shorten(value, MAX_TITLE_CHARS) or ""
+
+    @field_validator("venue")
+    @classmethod
+    def _bounded_venue(cls, value: str | None) -> str | None:
+        return _shorten(value, MAX_VENUE_CHARS)
+
+    @field_validator("abstract")
+    @classmethod
+    def _bounded_abstract(cls, value: str | None) -> str | None:
+        return _shorten(value, MAX_ABSTRACT_CHARS)
 
     @property
     def score(self) -> int:

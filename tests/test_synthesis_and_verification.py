@@ -30,7 +30,9 @@ ANALYSIS = TopicAnalysis(refined_topic="x", scope="Federated training on medical
 
 def papers(n: int = 3):
     return [
-        make_paper(f"Example paper {i} on federated imaging", doi=f"10.1/{i}", year=2023 + i, ref=i)
+        make_paper(
+            f"Example paper {i} on federated imaging", doi=f"10.1234/{i}", year=2023 + i, ref=i
+        )
         for i in range(1, n + 1)
     ]
 
