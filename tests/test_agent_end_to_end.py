@@ -21,18 +21,38 @@ from tests.conftest import (
     epmc_result,
     json_response,
     make_http,
+    openalex_impact_work,
+    openalex_router,
     openalex_work,
 )
 
 pytestmark = pytest.mark.anyio
 
 
-def openalex_route(request: httpx.Request) -> httpx.Response:
-    if "sort" in request.url.params:  # the foundational search
-        old = openalex_work(90, title="Example foundational paper on federated learning for medical imaging",
-                            publication_year=2017, publication_date="2017-05-01", cited_by_count=9000)  # fmt: skip
-        return json_response({"results": [old]})
-    return json_response({"results": [openalex_work(n) for n in (1, 2, 3)]})
+FOUNDATIONAL = openalex_work(
+    90,
+    title="Example foundational paper on federated learning for medical imaging",
+    publication_year=2017,
+    publication_date="2017-05-01",
+    cited_by_count=9000,
+    citation_normalized_percentile={"value": 0.999, "is_in_top_1_percent": True, "is_in_top_10_percent": True},
+)  # fmt: skip
+
+openalex_route = openalex_router(
+    search=[openalex_work(n) for n in (1, 2, 3)],
+    foundational=[FOUNDATIONAL],
+    by_doi={
+        # Found by Crossref only: a little-cited conference paper.
+        "10.1234/example.4": openalex_impact_work(
+            "10.1234/example.4", cites=0, percentile=0.0, source_id="S600", source_type="conference"
+        ),
+        # A preprint looked up through its arXiv DOI: well cited, no field percentile.
+        "10.48550/arxiv.2501.00001": openalex_impact_work(
+            "10.48550/arxiv.2501.00001", cites=60, source_id="S700", source_type="repository"
+        ),
+    },
+    venue_rates={"S500": 8.0, "S600": 1.0, "S700": 5.8},
+)
 
 
 def crossref_route(request: httpx.Request) -> httpx.Response:

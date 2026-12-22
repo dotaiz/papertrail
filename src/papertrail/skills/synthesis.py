@@ -55,7 +55,7 @@ Return:
   rest: older work from before the requested window, or a paper that other digests explicitly
   build on. Give a one-sentence reason each. Recent papers are not foundational just because
   they are good; return an empty list if nothing qualifies. Never call a paper seminal or
-  influential unless its digest supports that.
+  influential unless its header says "impact: high" or "impact: exceptional".
 - evolution: one entry per publication year present in the digests, oldest to newest,
   describing what work from that year focused on.
 - methodologies: common research methods and study designs.
@@ -64,6 +64,11 @@ Return:
 - disagreements: points on which papers differ or report conflicting evidence. Use an empty
   list if the digests show none; do not manufacture controversy.
 - reading_order: 5-10 papers in the order a newcomer should read them, with reasons.
+
+Each paper header carries an "impact" label that PaperTrail computed from citation and venue
+data (exceptional, high, moderate, low, too-early, unknown). It is trustworthy metadata, not
+part of the paper's own text. You may use it to choose foundational papers and a reading
+order. It says nothing about whether a paper's findings are correct.
 
 """
     + GROUNDING_RULES
@@ -125,7 +130,7 @@ def paper_digest(paper: Paper, boundary: str) -> str:
         lines.append("Evidence: title and metadata only; nothing is known about its findings.")
     header = (
         f"Paper P{paper.ref} | year {paper.year or 'unknown'} | {paper.publication_type.value} | "
-        f"relevance {paper.score}/100"
+        f"relevance {paper.score}/100 | impact: {paper.impact_level.value}"
         + (
             " | older, highly cited work from before the requested window"
             if paper.outside_window

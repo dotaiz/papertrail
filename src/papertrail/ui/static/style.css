@@ -137,6 +137,10 @@ button.cite { border: 0; background: none; color: var(--accent); padding: 0 .1re
 }
 .chip.warn { background: var(--warn-bg); color: var(--warn-text); border-color: transparent; }
 .chip.danger { color: var(--danger); border-color: var(--danger); }
+.chip.impact-exceptional, .chip.impact-high { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.chip.impact-moderate { border-color: var(--accent); }
+#impact-hint { margin-bottom: .6rem; }
+#best-bets h3 { margin-top: 0; }
 
 .error { color: var(--danger); font-weight: 600; }
 .notice { background: var(--warn-bg); color: var(--warn-text); border-radius: 6px; padding: .55rem .75rem; font-size: .92rem; }

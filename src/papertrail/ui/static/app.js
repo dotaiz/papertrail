@@ -15,6 +15,16 @@ const EVIDENCE_TEXT = {
   abstract: "Abstract available; full text not reviewed.",
   "full-text": "Full text reviewed.",
 };
+const IMPACT_LABEL = {
+  exceptional: "Exceptional impact",
+  high: "High impact",
+  moderate: "Moderate impact",
+  low: "Limited impact so far",
+  "too-early": "Too early to tell",
+  unknown: "No impact data",
+};
+const IMPACT_RANK = { exceptional: 4, high: 3, moderate: 2, low: 1, "too-early": 0, unknown: 0 };
+const impactLevel = (paper) => (paper.impact ? paper.impact.level : "unknown");
 const BAND_CLASS = {
   "Highly relevant": "band-high",
   "Strongly relevant": "band-strong",
@@ -131,6 +141,8 @@ function readForm() {
     sources: checked("sources"),
     peer_review: $("peer-review").value,
     open_access_only: $("open-access").checked,
+    min_impact: $("min-impact").value || null,
+    min_citations: number("min-citations"),
     include_foundational: $("foundational").checked,
     use_cache: $("use-cache").checked,
   };
@@ -235,6 +247,7 @@ function renderReport() {
     $(`export-${format}`).href = `/api/sessions/${encodeURIComponent(report.id)}/export?format=${format}`;
   }
   renderTopList();
+  renderBestBets();
   renderByYear();
   renderSynthesis();
   renderRecord();
@@ -245,6 +258,7 @@ function sortedPapers(mode) {
   const score = (p) => (p.relevance ? p.relevance.total : 0);
   if (mode === "newest") papers.sort((a, b) => (b.year || 0) - (a.year || 0) || score(b) - score(a));
   else if (mode === "citations") papers.sort((a, b) => (b.citation_count ?? -1) - (a.citation_count ?? -1));
+  else if (mode === "impact") papers.sort((a, b) => IMPACT_RANK[impactLevel(b)] - IMPACT_RANK[impactLevel(a)] || score(b) - score(a));
   else papers.sort((a, b) => score(b) - score(a));
   return papers;
 }
@@ -258,6 +272,27 @@ function renderTopList() {
     return;
   }
   for (const paper of papers) list.append(paperCard(paper, "top"));
+}
+
+// Same rule as ResearchReport.best_bets() on the server: a strong match (75+) with
+// high or exceptional impact, not retracted, and no conflict with the registry.
+function renderBestBets() {
+  const box = $("best-bets");
+  const score = (p) => (p.relevance ? p.relevance.total : 0);
+  const picks = state.report.papers
+    .filter((p) => score(p) >= 75 && IMPACT_RANK[impactLevel(p)] >= 3 && !p.is_retracted && p.verification.status !== "conflict")
+    .sort((a, b) => IMPACT_RANK[impactLevel(b)] - IMPACT_RANK[impactLevel(a)] || score(b) - score(a))
+    .slice(0, 5);
+  box.replaceChildren();
+  box.hidden = picks.length === 0;
+  if (!picks.length) return;
+  box.append(
+    el("h3", { text: "Where to start" }),
+    el("p", { class: "hint", text: "Strong matches for your question that are also well regarded (relevance 75 or more, high or exceptional impact)." }),
+    el("ul", { class: "point-list" }, picks.map((p) => el("li", {}, [
+      `${p.title} (${p.year ?? "year unknown"}). ${p.impact.basis}`, citeButtons([p.ref]),
+    ]))),
+  );
 }
 
 function renderByYear() {
@@ -303,6 +338,7 @@ function paperCard(paper, scope) {
     paper.is_open_access ? chip("open access") : null,
     chip(`verification: ${paper.verification.status}`, paper.verification.status === "conflict" ? "danger" : ""),
     chip(`evidence: ${paper.evidence_level}`),
+    chip(IMPACT_LABEL[impactLevel(paper)] || impactLevel(paper), `impact-${impactLevel(paper)}`),
     paper.citation_count !== null && paper.citation_count !== undefined
       ? chip(`${paper.citation_count} citations (${paper.citation_source})`) : null,
     paper.outside_window ? chip("older work, outside your year range", "warn") : null,
@@ -340,6 +376,14 @@ function paperCard(paper, scope) {
     row("Score breakdown", bars);
     row("Scoring basis", `${rel.evidence_basis}. Method: ${rel.method}. Confidence: ${rel.confidence}.`);
     if (rel.matched_concepts.length) row("Relevant concepts", rel.matched_concepts.join(", "));
+  }
+  if (paper.impact) {
+    const i = paper.impact, numbers = [];
+    if (i.citation_percentile !== null) numbers.push(`citation percentile ${Math.round(i.citation_percentile)}`);
+    if (i.fwci !== null) numbers.push(`field-weighted citation impact ${i.fwci.toFixed(2)} (1.0 is average)`);
+    if (i.venue_citedness !== null && i.venue_type !== "repository") numbers.push(`venue citation rate ${i.venue_citedness.toFixed(1)}`);
+    if (i.venue_core_listed) numbers.push("venue on the CWTS core list");
+    row("Impact", `${IMPACT_LABEL[i.level] || i.level}. ${i.basis}${numbers.length ? ` Data from ${i.source}: ${numbers.join("; ")}.` : ""}`);
   }
   const checks = [...paper.verification.checks, ...paper.verification.issues];
   row("Verification", `${paper.verification.status}${checks.length ? `: ${checks.join("; ")}` : ""}`);

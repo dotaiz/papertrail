@@ -7,12 +7,14 @@ A complete Markdown report exactly as PaperTrail wrote it. It comes from a real 
 ```bash
 papertrail research "retrieval-augmented generation for clinical question answering" \
     --question "How is hallucination measured and reduced?" \
-    --years-back 2 --max-results 12 --yes
+    --years-back 2 --max-results 15 --yes
 ```
 
 - Sources searched live: OpenAlex, Crossref, arXiv and Europe PMC. Semantic Scholar was skipped (no key).
-- LLM: OpenAI `gpt-5.4-mini`, 11 calls.
+- 313 records retrieved, 247 unique works, 70 assessed for relevance, 15 selected, all 15 DOIs verified.
+- LLM: Anthropic `claude-opus-5-5`, 12 calls.
 - The bibliographic data (titles, authors, venues, DOIs) is what the academic APIs returned, and each DOI was checked against Crossref or DataCite during the run.
+- The impact levels were computed from OpenAlex citation and venue data as it stood that day.
 - The summaries, relevance explanations and literature synthesis were written by the LLM from abstracts only. Nobody has checked them against the full papers. Treat the file as a demonstration of the output format, not as a vetted literature review.
 
 Running the same command again will give somewhat different results: new papers are published, and LLM scores vary a little from run to run.

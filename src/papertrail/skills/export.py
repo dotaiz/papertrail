@@ -128,6 +128,12 @@ CSV_COLUMNS = [
     "is_open_access",
     "citation_count",
     "citation_source",
+    "impact_level",
+    "impact_basis",
+    "citation_percentile",
+    "field_weighted_citation_impact",
+    "venue_citation_rate_2yr",
+    "venue_on_cwts_core_list",
     "sources",
     "verification_status",
     "evidence_level",
@@ -155,12 +161,16 @@ def _csv_safe(value: object) -> object:
     return value
 
 
+def _blank(value: object) -> object:
+    return "" if value is None else value
+
+
 def to_csv(report: ResearchReport) -> str:
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, lineterminator="\n")
     writer.writeheader()
     for paper in report.papers:
-        rel, ana = paper.relevance, paper.analysis
+        rel, ana, imp = paper.relevance, paper.analysis, paper.impact
         row: dict[str, object] = {
             "ref": paper.ref,
             "relevance_score": rel.total if rel else "",
@@ -177,6 +187,12 @@ def to_csv(report: ResearchReport) -> str:
             "is_open_access": "" if paper.is_open_access is None else paper.is_open_access,
             "citation_count": "" if paper.citation_count is None else paper.citation_count,
             "citation_source": paper.citation_source or "",
+            "impact_level": paper.impact_level.value,
+            "impact_basis": imp.basis if imp else "",
+            "citation_percentile": _blank(imp.citation_percentile if imp else None),
+            "field_weighted_citation_impact": _blank(imp.fwci if imp else None),
+            "venue_citation_rate_2yr": _blank(imp.venue_citedness if imp else None),
+            "venue_on_cwts_core_list": _blank(imp.venue_core_listed if imp else None),
             "sources": "; ".join(paper.sources),
             "verification_status": paper.verification.status.value,
             "evidence_level": paper.evidence_level.value,

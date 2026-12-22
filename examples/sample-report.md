@@ -3,320 +3,427 @@
 _Follow the evidence. Discover the research._
 
 - **Research question:** How is hallucination measured and reduced?
-- **Search date:** 2026-12-22T14:41:25+00:00
+- **Search date:** 2026-12-22T16:45:21+00:00
 - **Publication window:** 2024-2026
-- **Papers in this report:** 12 (requested up to 12, minimum relevance 40)
-- **LLM:** openai / gpt-5.4-mini
+- **Papers in this report:** 15 (requested up to 15, minimum relevance 40)
+- **LLM:** anthropic / claude-opus-5-5
 
-> Relevance scores are explainable estimates, not measures of research quality. Summaries are based on abstracts only; PaperTrail has not read the full papers. Check the original publications before citing.
+> Relevance scores are explainable estimates of how well a paper matches the question. Impact levels are a separate indicator built from citation and venue data; neither says whether a paper is correct. Summaries are based on abstracts only; PaperTrail has not read the full papers. Check the original publications before citing.
 
 ## Topic and scope
 
-This topic covers retrieval-augmented generation systems used for answering clinical or biomedical questions, especially work that evaluates factuality, faithfulness, grounding, attribution, or hallucination reduction strategies. It includes benchmarking, automatic and human evaluation, retrieval design, prompting, verification, and post-generation correction in clinical QA settings. It does not focus on general chatbots outside healthcare unless their methods are directly transferred to clinical QA, and it excludes purely diagnostic decision-making studies unless they explicitly involve question answering with generated responses.
+In scope are RAG and related grounding approaches applied to clinical, biomedical and medical question answering, including evaluation metrics, benchmarks and human or automated assessment of factuality, faithfulness and citation accuracy, plus mitigation strategies such as retrieval design, verification and self-correction. Out of scope are general-domain RAG work with no medical evaluation, non-generative clinical NLP such as classification-only models, and hallucination in medical imaging generation, unless the methods transfer directly.
 
-**Key concepts:** retrieval-augmented generation, clinical question answering, hallucination, factuality evaluation, faithfulness / grounding, evidence retrieval, attribution / citation support, hallucination mitigation
+**Key concepts:** retrieval-augmented generation, hallucination in large language models, clinical question answering, faithfulness and factual consistency evaluation, grounding and citation attribution, hallucination mitigation and self-verification, medical QA benchmarks, knowledge graph augmented retrieval
 
 ## Executive summary
 
-This set of papers shows a 2024–2026 shift in clinical and biomedical retrieval-augmented generation (RAG) from simply improving answer accuracy toward explicitly measuring and controlling hallucination, faithfulness, and answerability. Early in the window, several studies focus on whether retrieval improves factual grounding and reduce fabricated content, while later work adds finer-grained evaluation layers, verifier auditing, traceability checks, and abstention/escalation policies to manage residual risk [5, 7, 8, 9, 10]. The most recent papers increasingly treat hallucination as a pipeline problem spanning retrieval, reasoning, and generation rather than as a single output-level defect [1, 3, 8, 9]. Overall, the literature suggests that retrieval can reduce hallucination, but not reliably on its own: source authenticity, retrieval quality, verifier reliability, and safety calibration all matter, and strong evidence grounding does not guarantee clinical correctness or safety [2, 6, 7, 9]. The direction of the field is toward clinically aligned, auditable systems that combine restricted or hybrid retrieval, post-generation verification, and explicit refusal or correction mechanisms, with evaluation increasingly separating factual consistency from end-use clinical reliability [1, 3, 4, 6, 8, 9].
+This body of work studies how retrieval-augmented generation (RAG) and related grounding methods affect hallucination in clinical and biomedical question answering, and how that hallucination is measured. Early work showed that grounding LLMs in clinical sources raised physician-rated factuality [15], and large-scale benchmarking (MIRAGE/MedRAG) established configuration guidance and accuracy gains on multiple-choice medical QA [12]. Most of the 2025-2026 work goes beyond single-step retrieval. It adds query rewriting and safety filters [3], claim- or atomic-fact-level verification and correction [1, 2, 4, 5], graph-based retrieval [13], restricted-source retrieval with auditable reasoning [14], and risk-calibrated abstention [11]. Domain-specific evaluations cover cardiology, oncology, IBD, diabetes, drug interactions and postoperative care [2, 9, 7, 6, 10, 13]. Reported reductions in hallucination are often large, for example from 42% to 4% [9], 47.8% to 12.3% [10], 32% to 10% [4] and 77.5% to 11.3% for a weak model [6]. The field is increasingly critical of its own measurement practices. Studies show the following problems: - Verifiers are unreliable and can introduce errors during correction [2]. - Authentic, traceable citations do not guarantee correct or safe conclusions [7]. - Expert blinding fails because RAG answers are recognizable [9]. - Gains concentrate in weaker base models [6, 9]. A systematic review of 30 studies finds evaluation predominantly retrospective and metric-driven, with limited clinician involvement and no prospective outcome studies [8]. Measurement approaches are heterogeneous: physician rubric scoring, NLI-based unsupported-response rates, LLM-as-a-judge, citation groundedness and retrieval recall, and multiple-choice accuracy [3, 4, 9, 13, 14]. No configuration is reported as hallucination-free [6, 9].
 
 ## Most relevant publications
 
-| # | Relevance | Year | Title | Verification |
-|---|---:|---|---|---|
-| [1] | 98/100 | 2026 | PubMed Reasoner: Dynamic Reasoning-based Retrieval for Evidence-Grounded Biomedical Question Answering | verified |
-| [2] | 96/100 | 2026 | BanglaDiaHallu: Hallucinations of large language models and the effect of guideline-grounded retrieval-augmented generation in Bangla diabetes question answering | verified |
-| [3] | 96/100 | 2026 | CARE-RAG: Clinically Aligned Risk-Calibrated Evidence-Aware Retrieval-Augmented Generation for Safe Medical Question Answering | verified |
-| [4] | 96/100 | 2026 | Implementing Self-Discover Reasoning for Trustworthy Medical Question Answering A Restricted-Retrieval Reasoning System (MedSAFE) for Reducing Hallucination in Clinical Question Answering | verified |
-| [5] | 95/100 | 2026 | Retrieval-Grounded Hallucination Mitigation for Medical Question Answering with LLMs | verified |
-| [6] | 91/100 | 2026 | Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD | verified |
-| [7] | 91/100 | 2026 | Evidence-based clinical question answering using retrieval-augmented generation (RAG) and open-source large language models | verified |
-| [8] | 91/100 | 2026 | Layered Hallucination Evaluation for Medical Question Answering Across Medical RAG Pipelines | verified |
-| [9] | 90/100 | 2026 | Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization | verified |
-| [10] | 88/100 | 2026 | MedRAG: Retrieval-Augmented Generation for Medical QA-Comparing Base and RAG-Augmented LLM Performance on Evidence from Peer-Reviewed Clinical Research | verified |
+| # | Relevance | Impact | Year | Title | Verification |
+|---|---:|---|---|---|---|
+| [1] | 98/100 | High impact | 2026 | Improving Reliability and Explainability of Medical Question Answering Through Atomic Fact-Checking in Retrieval-Augmented Large Language Models: Creation and Validation Study | verified |
+| [2] | 98/100 | Too early to tell | 2026 | Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization | verified |
+| [3] | 95/100 | High impact | 2025 | Enhancing Large Language Models for Improved Accuracy and Safety in Medical Question Answering: Comparative Study | verified |
+| [4] | 95/100 | Moderate impact | 2026 | Hybrid retrieval–verification framework for hallucination reduction in medical LLMs | verified |
+| [5] | 95/100 | Moderate impact | 2025 | VeReaFine: Iterative Verification Reasoning Refinement RAG for Hallucination-Resistant on Open-Ended Clinical QA | verified |
+| [6] | 94/100 | Too early to tell | 2026 | BanglaDiaHallu: Hallucinations of large language models and the effect of guideline-grounded retrieval-augmented generation in Bangla diabetes question answering | verified |
+| [7] | 93/100 | Moderate impact | 2026 | Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD | verified |
+| [8] | 91/100 | Too early to tell | 2026 | Retrieval-Augmented Large Language Models for Clinical Decision Support: A Systematic Review of Hallucination Mitigation and Evidence Grounding | verified |
+| [9] | 90/100 | Moderate impact | 2026 | A Self-Controlled Benchmark of Retrieval-Augmented Generation for Large Language Models on Clinical Guideline Questions | verified |
+| [10] | 89/100 | Too early to tell | 2026 | Retrieval-Augmented Generation for Reducing Hallucinations in Drug-Related Question Answering Systems | verified |
+
+### Where to start
+
+Papers that are both a strong match for the question and well regarded (relevance of 75 or more, with high or exceptional impact):
+
+- [12] Benchmarking Retrieval-Augmented Generation for Medicine (2024): In the top 1% most cited for its field and year (cited 1045 times); published in a highly cited venue (17.7 citations per paper over two years).
+- [1] Improving Reliability and Explainability of Medical Question Answering Through Atomic Fact-Checking in Retrieval-Augmented Large Language Models: Creation and Validation Study (2026): In the top 10% most cited for its field and year (cited 13 times); published in a highly cited venue (13.2 citations per paper over two years).
+- [3] Enhancing Large Language Models for Improved Accuracy and Safety in Medical Question Answering: Comparative Study (2025): In the top 10% most cited for its field and year (cited 22 times); published in a highly cited venue (22.4 citations per paper over two years).
+- [15] Almanac: Retrieval-Augmented Language Models for Clinical Medicine (2023): Cited 122 times (no field-normalised figure is available).
 
 ## Publications by year
 
 ### 2026
 
-#### [1] PubMed Reasoner: Dynamic Reasoning-based Retrieval for Evidence-Grounded Biomedical Question Answering
+#### [1] Improving Reliability and Explainability of Medical Question Answering Through Atomic Fact-Checking in Retrieval-Augmented Large Language Models: Creation and Validation Study
 
-- **Authors:** Yiqing Zhang, Xiaozhong Liu, Fabrício Murai
+- **Authors:** Juraj Vladika, Annika Domres, Mai Nguyen, Rebecca Moser, Jana Nano, Felix Busch, et al.
 - **Year:** 2026
-- **Venue:** Proceedings of the conference - Association for Computational Linguistics. Meeting
-- **Type:** conference-paper (peer review: published-venue)
+- **Venue:** Journal of medical Internet research
+- **Type:** journal-article (peer review: published-venue)
 - **Relevance:** 98/100 (Highly relevant)
-- **Score breakdown:** topic 40/40, question 28/30, method and domain 20/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** This paper directly targets biomedical question answering with retrieval-augmented generation, explicit citations, and evidence-grounded response generation, which is a close match to clinical QA. It also touches the key issue of hallucination indirectly through trustworthiness and evidence grounding, and its retrieval/reflection design is highly relevant to measuring and reducing unsupported answers.
-- **Relevant concepts:** retrieval-augmented generation, biomedical question answering, evidence grounding, explicit citations, query refinement
-- **Summary:** The abstract describes PubMed Reasoner as a biomedical question answering agent designed to provide accurate answers with current, verifiable evidence. It uses self-critic query refinement, reflective retrieval in batches, and evidence-grounded response generation with explicit citations. The abstract reports that the system achieves strong accuracy on PubMedQA and is preferred by LLM-as-judge evaluations for reasoning soundness, evidence grounding, clinical relevance, and trustworthiness.
+- **Score breakdown:** topic 39/40, question 29/30, method and domain 20/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Atomic fact-checking within RAG for medical long-form QA directly targets hallucination detection, correction and source attribution, validated by experts and AMEGA benchmark.
+- **Relevant concepts:** atomic fact-checking, self-verification, retrieval-augmented generation, citation attribution, AMEGA benchmark
+- **Impact:** High impact. In the top 10% most cited for its field and year (cited 13 times); published in a highly cited venue (13.2 citations per paper over two years).
+- **Impact data (OpenAlex):** citation percentile 97; field-weighted citation impact 6.61 (1.0 is average); venue citation rate 13.2; venue on the CWTS core list
+- **Summary:** The abstract reports a study applying an atomic fact-checking framework within retrieval-augmented generation to improve the reliability and explainability of LLMs in medical long-form question answering. Generated answers are decomposed into atomic facts, each verified against a knowledge base of medical guidelines and corrected if false, with links to supporting literature. The abstract reports significant reductions in hallucinations and inaccuracies, with the strongest gains on real tumor-board questions, and fact-level explainability through tracing facts to source chunks.
 - **Key findings (as stated in the abstract):**
-  - PubMed Reasoner with a GPT-4o backbone achieves 78.32% accuracy on PubMedQA.
-  - It slightly surpasses human experts on PubMedQA.
-  - It shows consistent gains on MMLU Clinical Knowledge.
-  - LLM-as-judge evaluations prefer its responses across reasoning soundness, evidence grounding, clinical relevance, and trustworthiness.
-- **Methodology:** The system uses self-critic query refinement over partial metadata retrieval, reflective batch retrieval, and evidence-grounded response generation with explicit citations.
+  - The abstract reports up to a 50% overall answer improvement.
+  - The abstract reports an 80% hallucination detection rate.
+  - The observed gain was strongest on real tumor-board questions, described as the most challenging dataset.
+  - Each atomic fact could be traced back to the most relevant chunks from the database, providing fact-wise explainability.
+- **Methodology:** LLM answers in a RAG framework were decomposed into atomic facts and checked against medical guidelines, with strategy tuning on a prostate cancer Q&A set and evaluation via multireader human expert assessment, the AMEGA benchmark, a radiooncologic test set, anonymized tumor board cases, and a neurology Q&A set, comparing open-source generalist and medical fine-tuned model pairs.
 - **Limitations:** Not stated in the abstract.
 - **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 1 (source: OpenAlex)
-- **Source:** DOI [10.18653/v1/2026.acl-long.763](https://doi.org/10.18653/v1/2026.acl-long.763) | [publication page](https://doi.org/10.18653/v1/2026.acl-long.763) | [open-access copy](https://aclanthology.org/2026.acl-long.763.pdf)
-- **Found via:** openalex, arxiv
-- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record; Found independently in 2 sources: openalex, arxiv)
-- **Flag:** A preprint and a published version of this work were both found
-
-#### [2] BanglaDiaHallu: Hallucinations of large language models and the effect of guideline-grounded retrieval-augmented generation in Bangla diabetes question answering
-
-- **Authors:** Kamrul Hasan Nahid, Mahfuz Anam, Md. Tanvir Hossain Saon, Omma Hafsa Any, Rockybul Hassan, Md. Musfique Anwar
-- **Year:** 2026
-- **Venue:** medRxiv
-- **Type:** preprint (peer review: preprint)
-- **Relevance:** 96/100 (Highly relevant)
-- **Score breakdown:** topic 39/40, question 29/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** A very close match: it studies hallucinations in Bangla diabetes question answering and tests whether guideline-grounded RAG reduces them, with clinician-rated evaluation. The only slight limitation is the narrow disease/language setting, but the hallucination measurement and RAG grounding are exactly on topic.
-- **Relevant concepts:** hallucinations, retrieval-augmented generation, clinical question answering, guideline grounding, physician evaluation
-- **Summary:** The abstract examines hallucinations in open-weight LLMs for Bangla diabetes question answering and tests whether guideline-grounded retrieval-augmented generation can reduce them. It evaluates four baseline models and a RAG system that adds hybrid dense and sparse retrieval from a physician-reviewed Bangla guideline knowledge base to Qwen3.5-9B. The abstract reports that guideline grounding lowers hallucinations and improves all evaluated criteria, while noting that some residual errors remain and clinical oversight is still needed.
-- **Key findings (as stated in the abstract):**
-  - Hallucination rates were 2.5% for Gemma-4-26B-A4B, 3.8% for TigerLLM-9B, 22.5% for Qwen3.6-35B-A3B and 77.5% for Qwen3.5-9B.
-  - Guideline grounding lowered the rate of Qwen3.5-9B to 11.3%.
-  - Guideline grounding raised every criterion by 0.24 to 0.38 points.
-  - BanglaDiaRAG outscored Qwen3.6-35B-A3B on all five criteria and matched or exceeded TigerLLM-9B, but it remained below Gemma-4-26B-A4B in safety, readability and reliability.
-- **Methodology:** Forty patient questions across six clinical sub-domains were answered twice under zero-shot prompting by four open-weight LLMs and by BanglaDiaRAG, and two physicians rated 400 de-identified responses for five criteria.
-- **Limitations:** The abstract reports that no configuration was free of hallucination and that clinical oversight remains essential before patient-facing use.
-- **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 0 (source: Europe PMC)
-- **Source:** DOI [10.64898/2026.10.14.26365587](https://doi.org/10.64898/2026.10.14.26365587) | [publication page](https://europepmc.org/article/PPR/PPR1343880) | [open-access copy](https://doi.org/10.64898/2026.10.14.26365587)
+- **Citations:** 13 (source: OpenAlex)
+- **Source:** DOI [10.2196/92090](https://doi.org/10.2196/92090) | [publication page](https://europepmc.org/article/MED/42770666) | [open-access copy](https://europepmc.org/articles/PMC13595421?pdf=render)
 - **Found via:** europepmc
 - **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
-#### [3] CARE-RAG: Clinically Aligned Risk-Calibrated Evidence-Aware Retrieval-Augmented Generation for Safe Medical Question Answering
+#### [2] Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization
 
-- **Authors:** Prudvi Saisaran Ponduru
+- **Authors:** Ilkin Masimov, Rufana Baghirli, Muhammad Rashid
 - **Year:** 2026
-- **Venue:** INTERANTIONAL JOURNAL OF SCIENTIFIC RESEARCH IN ENGINEERING AND MANAGEMENT
-- **Type:** journal-article (peer review: published-venue)
-- **Relevance:** 96/100 (Highly relevant)
-- **Score breakdown:** topic 38/40, question 29/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** The paper is tightly focused on medical RAG for question answering and explicitly centers answerability control, unsupported claims, citation support, and claim-level verification. Although framed as a protocol/framework rather than results, it squarely targets hallucination reduction and evaluation in clinical QA.
-- **Relevant concepts:** medical question answering, retrieval-augmented generation, claim-level entailment verification, contradiction detection, unsupported claims
-- **Summary:** The abstract proposes CARE-RAG, a framework for medical question answering and clinical decision support that aims to address unsupported claims, retrieval noise, poor citation support, and unsafe over-answering. The framework combines multiple components including risk-tier classification, hybrid retrieval, evidence graph construction, facet coverage scoring, claim-level verification, and conformal calibration. The abstract presents this as a protocol and framework paper rather than an empirical results paper, positioning it as a foundation for safer and more accountable medical RAG systems.
+- **Venue:** arXiv
+- **Type:** preprint (peer review: preprint)
+- **Relevance:** 98/100 (Highly relevant)
+- **Score breakdown:** topic 39/40, question 30/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Claim-level verify-and-revise pipeline over ESC guideline retrieval with human auditing of verifier reliability, directly addressing both measuring and reducing hallucination.
+- **Relevant concepts:** claim-level verification, self-correction, verifier reliability, guideline-grounded retrieval, human factuality audit
+- **Impact:** Too early to tell. Too recent to judge by citations (not cited so far).
+- **Summary:** The abstract reports a study measuring, claim by claim against human judgement, how a verify-and-revise pipeline for medical QA fails when grounded in ESC cardiology guidelines. The authors built a 160-question dataset and a 627-record retrieval corpus, ran a five-stage pipeline under multiple retrieval configurations, and manually audited verifier decisions. The abstract reports that claim-level verification reduces hallucinated content substantially but that verifier reliability, not generation, is the limiting factor and must be measured rather than assumed.
 - **Key findings (as stated in the abstract):**
-  - The framework treats answerability control as the central bottleneck in high-stakes medical RAG.
-  - The key contribution is an end-to-end decision policy that can answer, redact unsupported claims, or abstain and escalate when evidence is insufficient.
-  - The manuscript does not fabricate clinical trial outcomes.
-  - It specifies a rigorous pathway for empirical validation on public biomedical QA datasets and governed clinical review.
-- **Methodology:** The paper presents a framework with mathematical formulation, system architecture, algorithms, evaluation protocol, safety governance, reproducibility checklist, and limitations.
-- **Limitations:** The manuscript does not report clinical trial outcomes and instead specifies a pathway for future empirical validation.
+  - Only 44.7-50.6% of flagged claims were true hallucinations.
+  - Correction loops converged in 85.2-95.1% of cases, yet 35% of genuine final errors were introduced by correction.
+  - Single-run true-hallucination recall was 35.6-41.2% versus 71-80% for the three-run union; verifier agreement was moderate (kappa = 0.505).
+  - The accepted-claim miss rate was estimated at 3.2% (95% CI 0.7-6.7%), and the final genuine-error rate was 1.7% of answers.
+- **Methodology:** A dataset of 160 internist-approved questions (100 patient vignettes from 89 de-identified cases, 60 fact-based) over four ESC guidelines and a 627-record corpus at two chunk granularities were used to run a five-stage pipeline under four retrieval configurations and three runs (1920 arm-runs), with manual audit of 606 refuted claims, independent re-judging of 906 decisions, and blind expert review of 100 accepted claims.
+- **Limitations:** The abstract states that verifier reliability is the limiting factor, with moderate verifier agreement, low single-run hallucination recall, and errors introduced by correction; it does not otherwise state study limitations.
 - **Evidence:** Abstract available; full text not reviewed.
 - **Citations:** 0 (source: OpenAlex)
-- **Source:** DOI [10.55041/ijsrem62213](https://doi.org/10.55041/ijsrem62213) | [publication page](https://doi.org/10.55041/ijsrem62213) | [open-access copy](https://ijsrem.com/download/care-rag-clinically-aligned-risk-calibrated-evidence-aware-retrieval-augmented-generation-for-safe-medical-question-answering/fulltext.pdf)
-- **Found via:** openalex
-- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
+- **Source:** [publication page](https://arxiv.org/abs/2611.34427) | [open-access copy](https://arxiv.org/pdf/2611.34427)
+- **Found via:** arxiv
+- **Verification:** verified (Record retrieved directly from arXiv, the repository of record)
 
-#### [4] Implementing Self-Discover Reasoning for Trustworthy Medical Question Answering A Restricted-Retrieval Reasoning System (MedSAFE) for Reducing Hallucination in Clinical Question Answering
+#### [4] Hybrid retrieval–verification framework for hallucination reduction in medical LLMs
 
-- **Authors:** Simin Kim
+- **Authors:** K. S. Reddy, Shirina Samreen
 - **Year:** 2026
-- **Venue:** unavailable
-- **Type:** preprint (peer review: preprint)
-- **Relevance:** 96/100 (Highly relevant)
-- **Score breakdown:** topic 38/40, question 29/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** MedSAFE is squarely about reducing hallucination in clinical question answering with restricted retrieval, authoritative biomedical sources, and auditable citations. It directly addresses both mitigation strategy and trustworthiness evaluation in the exact clinical QA setting requested.
-- **Relevant concepts:** hallucination reduction, restricted retrieval, clinical question answering, citations/attribution, auditable reasoning
-- **Summary:** The abstract presents MedSAFE as a restricted-retrieval medical question answering system that adapts the Self-Discover reasoning framework to reduce hallucination in clinical QA. It constrains retrieval to PubMed, ClinicalTrials.gov, and the FDA, then answers only from retrieved records while exposing reasoning traces and citations. The abstract reports that MedSAFE performed better than ChatGPT and Gemini on a small evaluation set and that the approach may improve trustworthiness at the cost of slower and more narrowly scoped responses.
-- **Key findings (as stated in the abstract):**
-  - MedSAFE scored 20 of 20 on a representative anticoagulation question.
-  - Gemini scored 17 and ChatGPT scored 15 on that question.
-  - Its largest relative advantages were in consistency and safety netting.
-  - The abstract states that restricting retrieval to vetted, current sources and making reasoning auditable improves trustworthiness at the cost of slower and more narrowly scoped responses.
-- **Methodology:** MedSAFE applies the Self-Discover Select, Adapt, and Implement stages, constrains retrieval to PubMed, ClinicalTrials.gov, and the FDA, and was evaluated with an LLM-as-a-Judge protocol on ten clinical questions.
-- **Limitations:** The abstract reports a small evaluation set, a single judge model, and reliance on a demonstration rather than a controlled trial.
-- **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 0 (source: Crossref)
-- **Source:** DOI [10.2139/ssrn.7145318](https://doi.org/10.2139/ssrn.7145318) | [publication page](https://doi.org/10.2139/ssrn.7145318)
-- **Found via:** crossref
-- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency)
-
-#### [5] Retrieval-Grounded Hallucination Mitigation for Medical Question Answering with LLMs
-
-- **Authors:** Prathyusha Dokku, Md Belayat Hossain
-- **Year:** 2026
-- **Venue:** 2026 IEEE International Conference on Systems, Man, and Cybernetics (SMC)
-- **Type:** conference-paper (peer review: published-venue)
+- **Venue:** Scientific Reports
+- **Type:** journal-article (peer review: published-venue)
 - **Relevance:** 95/100 (Highly relevant)
 - **Score breakdown:** topic 38/40, question 28/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** Directly targets medical question answering with retrieval-grounded hallucination mitigation and measures hallucination reduction using NLI-based verification against PubMed abstracts. It fits the requested clinical QA and factuality/faithfulness scope very closely, though it focuses more on post-generation verification than classic answer-generation RAG.
-- **Relevant concepts:** medical question answering, hallucination mitigation, retrieval-grounded verification, explanation-level NLI, factual consistency
-- **Summary:** The abstract proposes a factuality-aware hallucination mitigation framework for medical question answering that combines retrieval-grounded verification with explanation-level natural language inference. Unlike approaches that condition generation on retrieved text, it uses biomedical literature as external factual memory to verify model-generated explanations after generation. The abstract reports improved factual consistency and reduced hallucination, suggesting the method is a practical way to improve the reliability of medical QA systems.
+- **Why it matches:** Directly proposes a retrieval-generation-verification RAG framework for medical QA, measuring hallucination via NLI-based unsupported-response rate on PubMedQA, BioASQ and MIMIC-III and reducing it with verifiers and confidence scoring.
+- **Relevant concepts:** retrieval-augmented generation, NLI-based verification, unsupported-response rate, medical QA benchmarks, confidence-aware inference
+- **Impact:** Moderate impact. Venue averages 6.7 citations per paper over two years; too recent to judge by citations (not cited so far).
+- **Impact data (OpenAlex):** citation percentile 0; field-weighted citation impact 0.00 (1.0 is average); venue citation rate 6.7; venue on the CWTS core list
+- **Summary:** The abstract reports CARE-Med, a unified framework for retrieval, generation, and verification that reframes NLI-based unsupported-response rate mitigation as a confidence-aware inference problem. It combines dense retrieval, natural language inference verifiers, and a confidence scoring mechanism. Validated on MIMIC-III, PubMedQA, and BioASQ, the abstract reports lower NLI-based unsupported-response rates than both a baseline LLM and conventional RAG.
 - **Key findings (as stated in the abstract):**
-  - The approach reduced hallucination rates by 63%.
-  - It improved Factual Consistency Score from 58.0 to 85.6 for FLAN-T5.
-  - It consistently improved Exact Match, F1, ROUGE-L, and BLEU-4.
-  - The method does not require gold reference explanations at inference time.
-- **Methodology:** The authors fine-tuned FLAN-T5, LED-base and BART on PubMedQA, MedMCQA and BioASQ, then performed sentence-level entailment checks between generated explanations and retrieved PubMed abstracts using an NLI model.
+  - NLI-based unsupported-response rate decreased from 32% for the baseline LLM to 10% for CARE-Med, a 22-percentage-point or 68.8% relative reduction.
+  - Compared with conventional RAG, the rate decreased from 21% to 10%, an 11-percentage-point or 52.4% relative reduction.
+- **Methodology:** The framework uses dense retrieval, NLI verifiers, and confidence scoring, and was evaluated on the MIMIC-III, PubMedQA, and BioASQ benchmarks.
 - **Limitations:** Not stated in the abstract.
 - **Evidence:** Abstract available; full text not reviewed.
 - **Citations:** 0 (source: OpenAlex)
-- **Source:** DOI [10.1109/smc63593.2026.11788977](https://doi.org/10.1109/smc63593.2026.11788977) | [publication page](https://doi.org/10.1109/smc63593.2026.11788977)
-- **Found via:** crossref, openalex
-- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency; Found independently in 2 sources: crossref, openalex)
+- **Source:** DOI [10.1038/s41598-026-75909-y](https://doi.org/10.1038/s41598-026-75909-y) | [publication page](https://doi.org/10.1038/s41598-026-75909-y) | [open-access copy](https://www.nature.com/articles/s41598-026-75909-y_reference.pdf)
+- **Found via:** openalex
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
-#### [6] Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD
+#### [6] BanglaDiaHallu: Hallucinations of large language models and the effect of guideline-grounded retrieval-augmented generation in Bangla diabetes question answering
+
+- **Authors:** Kamrul Nahid, Mahfuz Anam, Md. Shahadat Hossain, Omma Hafsa Any, K. M. Rockybul Hassan, Md. Musfique Anwar
+- **Year:** 2026
+- **Venue:** medRxiv
+- **Type:** preprint (peer review: preprint)
+- **Relevance:** 94/100 (Highly relevant)
+- **Score breakdown:** topic 37/40, question 28/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Directly measures hallucination rates via physician ratings in Bangla diabetes QA and quantifies reduction from guideline-grounded hybrid RAG.
+- **Relevant concepts:** retrieval-augmented generation, hallucination rate measurement, physician evaluation, guideline grounding, hybrid dense-sparse retrieval
+- **Impact:** Too early to tell. Too recent to judge by citations (cited once so far).
+- **Summary:** The abstract reports a study measuring hallucinations of locally deployable open-weight LLMs in Bangla diabetes question answering and testing whether RAG grounded in Bangladesh's National Guideline on Diabetes Mellitus reduces them. Four LLMs and a RAG system (BanglaDiaRAG, built on Qwen3.5-9B) answered 40 patient questions, and physicians rated the responses. Guideline grounding substantially lowered the hallucination rate of the weakest model, but the base model choice mattered as much as retrieval and no configuration was free of hallucination.
+- **Key findings (as stated in the abstract):**
+  - Hallucination rates were 2.5% for Gemma-4-26B-A4B, 3.8% for TigerLLM-9B, 22.5% for Qwen3.6-35B-A3B and 77.5% for Qwen3.5-9B.
+  - Guideline grounding lowered the Qwen3.5-9B hallucination rate to 11.3% (difference − 66.3 percentage points; 95% CI − 76.3 to − 55.0) and raised every criterion by 0.24 to 0.38 points (Holm-adjusted p &lt; 0.001).
+  - BanglaDiaRAG outscored Qwen3.6-35B-A3B on all five criteria and matched or exceeded TigerLLM-9B, but remained below Gemma-4-26B-A4B in safety, readability and reliability.
+  - Residual errors of BanglaDiaRAG were specific, confident and potentially harmful.
+- **Methodology:** Forty patient questions across six clinical sub-domains were each answered twice under zero-shot prompting by four LLMs and by a hybrid dense (BGE-M3) and sparse (BM25) RAG system using a physician-reviewed Bangla guideline knowledge base, and two physicians rated the 400 de-identified responses by consensus on five criteria (0–1 scale), with accuracy below 0.70 classified as hallucinated.
+- **Limitations:** The abstract states that no configuration was free of hallucination, residual RAG errors were potentially harmful, and clinical oversight remains essential before patient-facing use.
+- **Check:** Figure '40' does not appear in the abstract; check the paper
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 1 (source: OpenAlex)
+- **Source:** DOI [10.64898/2026.10.14.26365587](https://doi.org/10.64898/2026.10.14.26365587) | [publication page](https://doi.org/10.64898/2026.10.14.26365587) | [open-access copy](https://www.medrxiv.org/content/medrxiv/early/2026/10/17/2026.10.14.26365587.full.pdf)
+- **Found via:** openalex, europepmc
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record; Found independently in 2 sources: openalex, europepmc)
+
+#### [7] Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD
 
 - **Authors:** Wenjing Hu, Yaoyao Cai, Liang Sun, Baojun Huang
 - **Year:** 2026
 - **Venue:** Journal of multidisciplinary healthcare
 - **Type:** journal-article (peer review: published-venue)
-- **Relevance:** 91/100 (Highly relevant)
-- **Score breakdown:** topic 35/40, question 27/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** This paper directly examines whether evidence traceability in medical RAG improves clinical reliability for perioperative IBD question answering. It is highly relevant to hallucination measurement because it separates source authenticity, clinical accuracy, safety, and faithfulness, showing that retrieved evidence does not guarantee correct answers.
-- **Relevant concepts:** retrieval-augmented generation, clinical question answering, evidence traceability, faithfulness, clinical accuracy
-- **Summary:** The abstract evaluates whether full-text-enriched retrieval-augmented generation improves the clinical reliability of locally deployed models for perioperative inflammatory bowel disease question answering. It reports that all retrieved PubMed identifiers were authentic, but RAG did not consistently improve clinical correctness or patient safety, and could still produce incorrect or unsafe conclusions despite traceable evidence. The study contributes evidence that source traceability and clinical reliability should be assessed separately in medical RAG systems.
+- **Relevance:** 93/100 (Highly relevant)
+- **Score breakdown:** topic 37/40, question 28/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Clinical RAG QA study with physician scoring of accuracy, safety and faithfulness plus PMID citation verification, showing traceability does not ensure reliability—central to measuring hallucination.
+- **Relevant concepts:** citation attribution, faithfulness evaluation, human assessment, clinical QA benchmark, RAG
+- **Impact:** Moderate impact. Venue averages 4.9 citations per paper over two years; too recent to judge by citations (not cited so far).
+- **Impact data (OpenAlex):** citation percentile 0; field-weighted citation impact 0.00 (1.0 is average); venue citation rate 4.9; venue on the CWTS core list
+- **Summary:** The abstract reports an evaluation of whether full-text-enriched RAG improves the clinical reliability of locally deployed models for perioperative inflammatory bowel disease (IBD) question answering. Two 8B models were compared under no-retrieval and RAG conditions on a 50-question benchmark, with physician scoring and verification of retrieved PubMed identifiers. Retrieval achieved source-existence authenticity but did not consistently improve clinical correctness or safety, leading the authors to argue that evidence traceability and clinical reliability should be evaluated separately.
 - **Key findings (as stated in the abstract):**
   - All retrieved PMIDs existed in PubMed (236 verifications; 187 unique).
-  - RAG significantly improved Qwen3 accuracy (Δ=+0.44, P&lt;0.001) but not DeepSeek accuracy (Δ=+0.21, P=0.09).
-  - Patient safety showed no reliable benefit.
-  - Faithfulness decreased significantly with RAG on Qwen3 (Δ=-0.24, P
-- **Methodology:** The authors constructed a locally deployed full-text IBD perioperative knowledge base and a 50-question benchmark, then evaluated two 8B models under matched no-retrieval and RAG conditions with three physicians scoring clinical accuracy, patient safety, and faithfulness while verifying retrieved PMIDs against PubMed.
-- **Limitations:** The abstract states that PubMed-based retrieval did not consistently improve clinical correctness or safety, and that additional model-external safety mechanisms may be warranted in high-risk settings but require independent validation.
+  - RAG significantly improved Qwen3 accuracy (Δ=+0.44, P&lt;0.001) but not DeepSeek accuracy (Δ=+0.21, P=0.09), and the model-by-retrieval interaction for accuracy was not significant.
+  - Patient safety showed no reliable benefit from RAG.
+  - Faithfulness decreased significantly with RAG on Qwen3 (Δ=-0.24).
+- **Methodology:** The authors built a locally deployed full-text IBD perioperative knowledge base and a 50-question high-difficulty benchmark, evaluated Qwen3-VL-8B and DeepSeek-R1-Distill-Llama-8B under matched no-retrieval and RAG conditions with three physicians independently scoring accuracy, safety and faithfulness under a source-blinded, format-homogeneous protocol, and verified retrieved PMIDs against PubMed.
+- **Limitations:** The abstract states that authentic references could accompany incorrect or unsafe conclusions, and that suggested additional model-external safety mechanisms require independent validation.
 - **Evidence:** Abstract available; full text not reviewed.
 - **Citations:** 0 (source: Europe PMC)
 - **Source:** DOI [10.2147/jmdh.s640102](https://doi.org/10.2147/jmdh.s640102) | [publication page](https://europepmc.org/article/MED/42992190) | [open-access copy](https://europepmc.org/articles/PMC13738261?pdf=render)
 - **Found via:** europepmc
 - **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
-#### [7] Evidence-based clinical question answering using retrieval-augmented generation (RAG) and open-source large language models
+#### [8] Retrieval-Augmented Large Language Models for Clinical Decision Support: A Systematic Review of Hallucination Mitigation and Evidence Grounding
 
-- **Authors:** Ayesha Qasim, Jesus Jaime Moreno Escobar, Christian Efraín Maldonado-Sifuentes, Zia-ud-din Akhtar, Shazia Qasim, Hiram Calvo
+- **Authors:** Sumit Barua, Charles Barnabas Rodgers
 - **Year:** 2026
-- **Venue:** Scientific Reports
-- **Type:** journal-article (peer review: published-venue)
+- **Venue:** unavailable
+- **Type:** preprint (peer review: preprint)
 - **Relevance:** 91/100 (Highly relevant)
-- **Score breakdown:** topic 36/40, question 27/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** This is a clinical RAG question-answering study that explicitly discusses hallucinated and unsupported outputs and measures evidence grounding across many questions. It is highly relevant to understanding how retrieval quality affects factuality, though it is limited to a single-textbook corpus rather than broader clinical QA.
-- **Relevant concepts:** retrieval-augmented generation, clinical QA, hallucination, evidence grounding, retrieval precision
-- **Summary:** The abstract describes a clinical RAG system for evidence-based question answering over a structured single-textbook corpus, with a focus on how embedding model choice and chunking strategy affect reliability. It reports that embedding model choice had a larger impact than chunking, and that general-purpose embeddings outperformed biomedical-specific encoders in both retrieval and generation. The work contributes a transparent open-source, evidence-driven approach for textbook-based clinical QA settings.
+- **Score breakdown:** topic 36/40, question 28/30, method and domain 17/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** A systematic review of RAG for clinical decision support that synthesizes hallucination mitigation evidence and evaluation practices, including graph-based and agentic retrieval; its focus is CDSS broadly rather than QA specifically.
+- **Relevant concepts:** retrieval-augmented generation, hallucination mitigation, evidence grounding, evaluation practices, graph-based retrieval
+- **Impact:** Too early to tell. Too recent to judge by citations (not cited so far).
+- **Summary:** The abstract reports a PRISMA-guided systematic review of retrieval-augmented LLM systems for clinical decision support published between January 2023 and December 2025. It examines RAG architectural patterns, evidence for hallucination mitigation, and whether evaluation practices match clinically meaningful safety standards. Thirty studies were included; RAG was associated with improved factual grounding, but evaluation was largely retrospective and metric-driven, and the authors call for standardized safety-oriented evaluation, prospective validation and governance before high-stakes deployment.
 - **Key findings (as stated in the abstract):**
-  - Embedding model choice had significantly greater impact on RAG system reliability and performance than chunking strategy.
-  - General-purpose embeddings, particularly Jina-Embeddings-v3 and BGE-base-en-v1.5, outperformed biomedical-specific encoders in both retrieval and generation.
-  - Higher retrieval precision translated directly into improved lexical and semantic alignment with gold references.
-  - 35.6% of answered questions lacked supporting evidence; the best configuration achieved 26.1%.
-- **Methodology:** The system compared twelve embedding models under token-level and character-level chunking, prompted the LLM to answer from retrieved snippets, and evaluated retrieval with rank-based metrics and generation quality with standard measures across 232 questions.
-- **Limitations:** The abstract notes that the evidence-grounding measure is not a guarantee of correctness.
+  - Thirty studies met the inclusion criteria, and four architectural patterns were identified: single-step retrieval, iterative or agentic retrieval, graph-based retrieval, and hybrid symbolic–neural systems.
+  - RAG approaches were associated with improved factual grounding and reduced unsupported claims relative to non-retrieval LLMs, particularly in guideline- and protocol-based tasks.
+  - Evaluation practices were predominantly retrospective and metric-driven, with limited clinician involvement and no prospective clinical outcome studies.
+  - Recurrent failure modes included retrieval errors, incomplete or selective integration of evidence, and residual hallucinations despite retrieved context.
+- **Methodology:** A PRISMA-guided systematic review of studies from January 2023 to December 2025 evaluating inference-time retrieval-augmented LLM systems in clinical contexts, with data extraction on architecture, knowledge sources, evaluation and validation, synthesized narratively due to heterogeneity.
+- **Limitations:** The abstract states that heterogeneity in clinical tasks and reported metrics required narrative synthesis, and that the evidence base lacks prospective clinical validation and is largely retrospective with limited clinician involvement.
 - **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 1 (source: OpenAlex)
-- **Source:** DOI [10.1038/s41598-026-74252-6](https://doi.org/10.1038/s41598-026-74252-6) | [publication page](https://doi.org/10.1038/s41598-026-74252-6) | [open-access copy](https://www.nature.com/articles/s41598-026-74252-6_reference.pdf)
+- **Citations:** 0 (source: Crossref)
+- **Source:** DOI [10.21203/rs.3.rs-9741159/v1](https://doi.org/10.21203/rs.3.rs-9741159/v1) | [publication page](https://doi.org/10.21203/rs.3.rs-9741159/v1)
+- **Found via:** crossref
+- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency)
+
+#### [9] A Self-Controlled Benchmark of Retrieval-Augmented Generation for Large Language Models on Clinical Guideline Questions
+
+- **Authors:** Andreas Vollmer, Lara Schorn, Felix Schrader, Norbert Kübler, Christoph K. Sproll, Michael Vollmer, et al.
+- **Year:** 2026
+- **Venue:** Diagnostics
+- **Type:** journal-article (peer review: published-venue)
+- **Relevance:** 90/100 (Highly relevant)
+- **Score breakdown:** topic 36/40, question 26/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Benchmark of RAG vs standard LLMs on clinical guideline questions with expert and automated judging, hallucination rates and citation behavior as outcomes.
+- **Relevant concepts:** medical QA benchmark, retrieval-augmented generation, hallucination rate, guideline citation behavior, LLM-as-judge evaluation
+- **Impact:** Moderate impact. Cited more than 82% of comparable papers from its year (cited 4 times); venue averages 6.2 citations per paper over two years.
+- **Impact data (OpenAlex):** citation percentile 82; field-weighted citation impact 1.47 (1.0 is average); venue citation rate 6.2; venue on the CWTS core list
+- **Summary:** The abstract reports a benchmark comparing RAG-enhanced and standard LLMs on clinical questions derived from the German S3 guideline for oral cavity carcinoma, followed by a paired within-model experiment with and without guideline retrieval through an openly released pipeline. Because experts could identify retrieval-augmented answers, causal interpretation was anchored on deterministic retrieval metrics and a condition-blind automated judge. Guideline retrieval improved safety and auditability consistently across models, with accuracy gains concentrated in weaker base models.
+- **Key findings (as stated in the abstract):**
+  - A pre-specified blinding check found experts could identify retrieval-augmented answers with 98.5% accuracy; the automated judge agreed with experts at Spearman ρ = 0.81 with 95.7% within-one agreement.
+  - Citation groundedness rose from 0% to 51-89% and retrieval recall@5 was 92%.
+  - On the judge, content-level hallucination fell from 42% to 4% and accuracy rose by a pooled +0.64 points (95% CI 0.47-0.80), persisting after length adjustment (+0.48, 95% CI 0.22-0.73); human ratings reproduced the effect (+0.61, 95% CI 0.49-0.74).
+  - GPT-5 through the transparent pipeline showed no significant difference from the proprietary Custom GPT (judge accuracy 4.48 vs. 4.58).
+- **Methodology:** A prospective, single-blind benchmark of six LLMs on 50 questions across 17 guideline domains (each asked three times, 900 evaluations) rated by three experts on 5-point Likert scales with ICC-based reliability, plus a paired within-model with/without-retrieval experiment scored by a condition-blind automated judge and deterministic log-derived retrieval metrics.
+- **Limitations:** The abstract states that expert blinding was largely ineffective since retrieval-augmented answers were recognizable, that the automated judge's agreement with experts reflects shared calibration rather than independence from their bias, that accuracy gains were small or non-significant for strong base models, and that residual hallucination requires human oversight.
+- **Check:** Figure '50' does not appear in the abstract; check the paper
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 4 (source: OpenAlex)
+- **Source:** DOI [10.3390/diagnostics16152456](https://doi.org/10.3390/diagnostics16152456) | [publication page](https://doi.org/10.3390/diagnostics16152456) | [open-access copy](https://doi.org/10.3390/diagnostics16152456)
+- **Found via:** openalex, europepmc
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record; Found independently in 2 sources: openalex, europepmc)
+
+#### [10] Retrieval-Augmented Generation for Reducing Hallucinations in Drug-Related Question Answering Systems
+
+- **Authors:** Pratik Kumar, Rajat Verma
+- **Year:** 2026
+- **Venue:** Research Square
+- **Type:** preprint (peer review: preprint)
+- **Relevance:** 89/100 (Strongly relevant)
+- **Score breakdown:** topic 35/40, question 26/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** RAG pipeline for drug-related QA with explicit hallucination rate, faithfulness and factual accuracy metrics plus citation-grounded answers; pharmaceutical rather than broad clinical QA.
+- **Relevant concepts:** retrieval-augmented generation, hallucination reduction, faithfulness metric, cross-encoder re-ranking, citation grounding
+- **Impact:** Too early to tell. Too recent to judge by citations (not cited so far).
+- **Summary:** The abstract reports a RAG pipeline that grounds LLM responses for pharmaceutical question answering in a curated, citation-verified knowledge base, aiming to reduce clinically dangerous hallucinations. The system combines Sentence-BERT dense retrieval, FAISS indexing, cross-encoder re-ranking and Llama 3.2 generation, evaluated on a purpose-built 150-question dataset. RAG reduced hallucinations and improved faithfulness and factual accuracy, and the authors provide an open, reproducible evaluation framework.
+- **Key findings (as stated in the abstract):**
+  - The hallucination rate fell from 47.8% to 12.3%, a 74.3% relative reduction.
+  - Faithfulness improved from 0.52 to 0.87 and Factual Accuracy from 0.54 to 0.89.
+  - In a warfarin–ibuprofen interaction case study, RAG responses provided verifiable, citation-grounded information where the baseline produced potentially life-threatening misinformation.
+- **Methodology:** A RAG pipeline using Sentence-BERT dense passage retrieval, FAISS vector indexing, cross-encoder re-ranking and Llama 3.2 generation was evaluated on a purpose-built dataset of 150 drug-related question–answer pairs spanning ten commonly used medications, plus a clinical case study.
+- **Limitations:** Not stated in the abstract.
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 0 (source: Europe PMC)
+- **Source:** DOI [10.21203/rs.3.rs-10186581/v1](https://doi.org/10.21203/rs.3.rs-10186581/v1) | [publication page](https://doi.org/10.21203/rs.3.rs-10186581/v1) | [open-access copy](https://www.researchsquare.com/article/rs-10186581/latest.pdf)
+- **Found via:** crossref, openalex, europepmc
+- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency; Found independently in 3 sources: crossref, openalex, europepmc)
+
+#### [11] CARE-RAG: Clinically Aligned Risk-Calibrated Evidence-Aware Retrieval-Augmented Generation for Safe Medical Question Answering
+
+- **Authors:** Prudvi Saisaran Ponduru
+- **Year:** 2026
+- **Venue:** INTERANTIONAL JOURNAL OF SCIENTIFIC RESEARCH IN ENGINEERING AND MANAGEMENT
+- **Type:** journal-article (peer review: published-venue)
+- **Relevance:** 88/100 (Strongly relevant)
+- **Score breakdown:** topic 36/40, question 25/30, method and domain 18/20, scope 9/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Medical RAG framework with claim-level entailment verification, citation support, abstention and conformal calibration, all directly targeting hallucination mitigation; however, it is a protocol paper without empirical results.
+- **Relevant concepts:** claim-level entailment verification, citation support, abstention, conformal calibration, evidence graph
+- **Impact:** Limited impact so far. Venue averages 0.6 citations per paper over two years; too recent to judge by citations (not cited so far).
+- **Impact data (OpenAlex):** citation percentile 0; field-weighted citation impact 0.00 (1.0 is average); venue citation rate 0.6
+- **Summary:** The abstract describes CARE-RAG, a framework for medical question answering and clinical decision support that treats answerability control as the central bottleneck in high-stakes medical RAG. It combines risk-tier classification, hybrid retrieval, evidence graph construction, facet coverage scoring, claim-level entailment and contradiction verification, and risk-tiered conformal calibration. The stated key contribution is an end-to-end decision policy that can answer, redact unsupported claims, or abstain and escalate when evidence is insufficient. The abstract reports that this is a framework and protocol paper that specifies a pathway for empirical validation rather than reporting outcomes.
+- **Methodology:** The abstract states the paper presents a mathematical formulation, system architecture, algorithms, evaluation protocol, safety governance, and reproducibility checklist, without empirical results.
+- **Limitations:** The abstract states the paper is a framework and protocol paper that does not report clinical trial outcomes; empirical validation on public biomedical QA datasets and governed clinical review is specified but not performed. The abstract mentions that limitations are presented but does not describe them.
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 0 (source: OpenAlex)
+- **Source:** DOI [10.55041/ijsrem62213](https://doi.org/10.55041/ijsrem62213) | [publication page](https://doi.org/10.55041/ijsrem62213) | [open-access copy](https://ijsrem.com/download/care-rag-clinically-aligned-risk-calibrated-evidence-aware-retrieval-augmented-generation-for-safe-medical-question-answering/fulltext.pdf)
 - **Found via:** openalex
 - **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
-#### [8] Layered Hallucination Evaluation for Medical Question Answering Across Medical RAG Pipelines
+#### [13] Graph-Enhanced Retrieval-Augmented Generation for Postoperative Patient Question Answering: A Comparative Evaluation of Knowledge Graph, Retrieval-Augmented Generation, and Hybrid GraphRAG Approaches
 
-- **Authors:** Eliza Baker, Graham Ward, Nadia Masri
+- **Authors:** Srinivasagam Prabha, Bernardo G Collaco, Carina Rosa Malena, Syed Ali Haider, Nadia Wood, Antonio Jorge Forte
 - **Year:** 2026
-- **Venue:** Algorithms and Intelligence
+- **Venue:** Bioengineering (Basel, Switzerland)
 - **Type:** journal-article (peer review: published-venue)
-- **Relevance:** 91/100 (Highly relevant)
-- **Score breakdown:** topic 35/40, question 28/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** The paper is explicitly about layered hallucination evaluation for medical question answering across RAG pipelines, making it highly aligned with measuring hallucination. It focuses more on evaluation methodology than on a specific mitigation system, but that still fits the research question closely.
-- **Relevant concepts:** hallucination evaluation, medical question answering, RAG pipelines, layered evaluation, human judgment correlation
-- **Summary:** This paper introduces a layered evaluation framework for medical question answering systems using retrieval-augmented generation, aimed at better diagnosing hallucinations across the pipeline. It decomposes the system into retrieval, reasoning, and generation layers to identify where factual inaccuracies arise, and reports that the layered approach correlates better with expert human judgment than holistic end-to-end metrics. The contribution is a structured method for analyzing source-conflicting hallucinations in medical RAG systems.
+- **Relevance:** 85/100 (Strongly relevant)
+- **Score breakdown:** topic 34/40, question 24/30, method and domain 18/20, scope 9/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Compares KG, RAG and GraphRAG for postoperative QA with grounding metrics, clinician review and estimated hallucination risk, covering both measurement and knowledge-graph retrieval.
+- **Relevant concepts:** GraphRAG, knowledge graph augmented retrieval, context recall/precision, hallucination risk estimation, clinician blinded review
+- **Impact:** Moderate impact. Venue averages 6.9 citations per paper over two years; too recent to judge by citations (not cited so far).
+- **Impact data (OpenAlex):** citation percentile 0; field-weighted citation impact 0.00 (1.0 is average); venue citation rate 6.9; venue on the CWTS core list
+- **Summary:** The study compares knowledge graph-only, vector RAG-only, and hybrid GraphRAG pipelines for postoperative patient question answering on a curated benchmark of 250 expert-authored questions, using automated grounding metrics and blinded clinician review. The abstract reports that both retrieval-augmented systems substantially outperformed KG-only, while GraphRAG's advantage over RAG-only was small and not statistically significant after correction. The authors conclude that retrieval augmentation, rather than retrieval architecture, accounted for most of the difference, and that the systems suit supervised clinical workflows rather than autonomous patient-facing triage.
 - **Key findings (as stated in the abstract):**
-  - The proposed layered evaluation approach significantly improved correlation with expert human judgment compared with holistic end-to-end evaluation metrics.
-  - The framework isolates the origin of factual inaccuracies across retrieval, reasoning, and generation layers.
-- **Methodology:** The authors developed a layered framework that decomposes a RAG system into retrieval, reasoning, and generation layers and analyzed its application in simulated clinical scenarios.
+  - Overall accuracy was 96.8% (95% CI: 93.8-98.4) for GraphRAG, 94.8% (95% CI: 91.3-96.9) for RAG-only, and 56.0% (95% CI: 49.8-62.0) for KG-only.
+  - The monotonic RAG fallback determined 44.8% of GraphRAG outputs (112 of 250 queries).
+  - GraphRAG showed higher context recall (0.851 versus 0.796; adjusted p &lt; 0.001), whereas RAG-only showed higher context precision.
+  - Emergency-intent accuracy was 75.0% for both retrieval-augmented systems; inter-rater agreement was high (Fleiss' kappa = 0.854).
+- **Methodology:** Three pipelines were evaluated on 250 expert-authored questions (200 in-scope, 20 emergency-intent, 30 out-of-scope) over an identical knowledge corpus using Gemini 2.5 Flash for generation and Gemini Embedding-001 for retrieval, with three blinded clinicians rating all 750 outputs and majority-consensus accuracy as the primary outcome.
+- **Limitations:** The abstract states that GraphRAG was evaluated as a complete hybrid system rather than graph retrieval in isolation, that hallucination risk was estimated by an LLM-as-a-judge (Gemini 2.5 Flash) rather than independent clinical adjudication, that emergency-intent accuracy makes it unsuitable for autonomous patient-facing triage, and that prospective validation on authentic patient messages and formal component ablations are required.
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 0 (source: Europe PMC)
+- **Source:** DOI [10.3390/bioengineering13101097](https://doi.org/10.3390/bioengineering13101097) | [publication page](https://europepmc.org/article/MED/42938952) | [open-access copy](https://europepmc.org/articles/PMC13701952?pdf=render)
+- **Found via:** europepmc
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
+
+#### [14] Implementing Self-Discover Reasoning for Trustworthy Medical Question Answering A Restricted-Retrieval Reasoning System (MedSAFE) for Reducing Hallucination in Clinical Question Answering
+
+- **Authors:** Simin Kim
+- **Year:** 2026
+- **Venue:** unavailable
+- **Type:** preprint (peer review: preprint)
+- **Relevance:** 85/100 (Strongly relevant)
+- **Score breakdown:** topic 35/40, question 24/30, method and domain 17/20, scope 9/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Restricted-retrieval system with Self-Discover reasoning and citations explicitly aimed at reducing clinical QA hallucination, evaluated via LLM-as-judge; very small evaluation.
+- **Relevant concepts:** restricted retrieval, self-discover reasoning, citation attribution, LLM-as-a-judge, hallucination mitigation
+- **Impact:** Too early to tell. Too recent to judge by citations (not cited so far).
+- **Summary:** The abstract presents MedSAFE, a clinical question-answering system that adapts the Self-Discover reasoning framework and restricts evidence retrieval to PubMed, ClinicalTrials.gov, and the FDA, answering only from retrieved records with exposed reasoning traces and citations. The prototype was compared against ChatGPT and Gemini using an LLM-as-a-Judge protocol on ten clinical questions. The abstract reports results consistent with restricted retrieval and auditable reasoning improving trustworthiness, at the cost of slower and more narrowly scoped responses.
+- **Key findings (as stated in the abstract):**
+  - On a representative anticoagulation question (nonvalvular atrial fibrillation with stage 5 chronic kidney disease), MedSAFE scored 20 of 20, compared with 17 for Gemini and 15 for ChatGPT.
+  - MedSAFE's largest relative advantages were in consistency and safety netting.
+  - Restricting retrieval and making reasoning auditable came at the cost of slower and more narrowly scoped responses.
+- **Methodology:** The prototype was evaluated with an LLM-as-a-Judge protocol against ChatGPT and Gemini on ten clinical questions of varying difficulty, scored on ten rubric dimensions worth two points each.
+- **Limitations:** The abstract states limitations including a small evaluation set, a single judge model, and reliance on a demonstration rather than a controlled trial; it also notes slower and more narrowly scoped responses.
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 0 (source: Crossref)
+- **Source:** DOI [10.2139/ssrn.7145318](https://doi.org/10.2139/ssrn.7145318) | [publication page](https://doi.org/10.2139/ssrn.7145318)
+- **Found via:** crossref
+- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency)
+
+### 2025
+
+#### [3] Enhancing Large Language Models for Improved Accuracy and Safety in Medical Question Answering: Comparative Study
+
+- **Authors:** Dingqiao Wang, Jinguo Ye, Jingni Li, Jiangbo Liang, Qikai Zhang, Qiuling Hu, et al.
+- **Year:** 2025
+- **Venue:** JMIR medical education
+- **Type:** journal-article (peer review: published-venue)
+- **Relevance:** 95/100 (Highly relevant)
+- **Score breakdown:** topic 38/40, question 28/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Medical RAG framework with a fact and safety filter, directly measuring hallucination rates split into factuality and faithfulness across medical QA benchmarks.
+- **Relevant concepts:** hallucination rate measurement, factuality vs faithfulness, fact/safety filter, MedQA/PubMedQA/MedMCQA, query rewriting
+- **Impact:** High impact. In the top 10% most cited for its field and year (cited 22 times); published in a highly cited venue (22.4 citations per paper over two years).
+- **Impact data (OpenAlex):** citation percentile 91; field-weighted citation impact 2.67 (1.0 is average); venue citation rate 22.4; venue on the CWTS core list
+- **Summary:** The abstract reports a comparative study evaluating Med-RISE, a retrieval-augmented generation framework with query rewriting, local and real-time retrieval, summarization, and a fact and safety filter, against baseline LLMs for medical question answering. Med-RISE was integrated with four LLMs and tested on four multiple-choice medical datasets. The abstract reports improved accuracy and reduced hallucination rates across all models, presenting Med-RISE as a promising tool for clinical decision support.
+- **Key findings (as stated in the abstract):**
+  - Accuracy improvements ranged from 9.8% to 16.3% (mean 13%, SD 2.3%): 16.3%, 12.9%, 13%, and 9.8% for GPT-3.5, GPT-4, Vicuna-13B, and ChatGLM-6B, respectively.
+  - Hallucination reductions ranged from 11.8% to 18% (mean 15.1%, SD 2.8%): 17.7%, 12.8%, 18%, and 11.8% for GPT-3.5, GPT-4, Vicuna-13B, and ChatGLM-6B, respectively.
+  - Factuality hallucinations decreased by 13.5% and faithfulness hallucinations decreased by 5.8%.
+- **Methodology:** Med-RISE was integrated with GPT-3.5, GPT-4, Vicuna-13B, and ChatGLM-6B and evaluated on MedQA, PubMedQA (original and revised), MedMCQA, and EYE500 between March 2024 and August 2024, measuring answer accuracy and factuality and faithfulness hallucination rates.
 - **Limitations:** Not stated in the abstract.
 - **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 0 (source: OpenAlex)
-- **Source:** DOI [10.66238/alg.intell.v2i2.41](https://doi.org/10.66238/alg.intell.v2i2.41) | [publication page](https://doi.org/10.66238/alg.intell.v2i2.41) | [open-access copy](https://www.algointel.org/index.php/algointel/article/download/41/70)
-- **Found via:** crossref, openalex
-- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency; Found independently in 2 sources: crossref, openalex)
+- **Citations:** 22 (source: OpenAlex)
+- **Source:** DOI [10.2196/70190](https://doi.org/10.2196/70190) | [publication page](https://europepmc.org/article/MED/41329953) | [open-access copy](https://europepmc.org/articles/PMC12709156?pdf=render)
+- **Found via:** europepmc
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
-#### [9] Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization
+#### [5] VeReaFine: Iterative Verification Reasoning Refinement RAG for Hallucination-Resistant on Open-Ended Clinical QA
 
-- **Authors:** Ilkin Masimov, Rufana Baghirli, Muhammad Rashid
-- **Year:** 2026
-- **Venue:** arXiv
-- **Type:** preprint (peer review: preprint)
-- **Relevance:** 90/100 (Highly relevant)
-- **Score breakdown:** topic 33/40, question 29/30, method and domain 18/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** One of the closest matches: it directly studies hallucination mitigation in medical QA on cardiology guidelines and measures failures of a verify-and-revise pipeline against human judgment. The paper is especially aligned with your question because it evaluates how hallucination is measured and how verification loops perform.
-- **Relevant concepts:** medical question answering, hallucination mitigation, claim-level verification, guideline-grounded retrieval, human judgment evaluation
-- **Summary:** The abstract examines a verify-and-revise medical QA pipeline on ESC cardiology guidelines, focusing on whether verifier outputs can be trusted as ground truth. It reports claim-by-claim auditing against human judgment to measure how the pipeline fails in a guideline-grounded clinical setting, and finds that verifier reliability is the limiting factor rather than generation alone. The study contributes evidence that verification should be measured directly rather than assumed to be correct.
+- **Authors:** Pakawat Phasook, Rapepong Pitijaroonpong, Jiramet Kinchagawat, Amrest Chinkamol, Tossaporn Saengja, Kiartnarin Udomlapsakul, et al.
+- **Year:** 2025
+- **Venue:** Workshop on Biomedical Language Processing (BioNLP)
+- **Type:** conference-paper (peer review: published-venue)
+- **Relevance:** 95/100 (Highly relevant)
+- **Score breakdown:** topic 38/40, question 28/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Verifier-RAG pipeline explicitly targeting hallucination in open-ended clinical QA with iterative verification and refinement of unsupported claims, evaluated on ClinIQLink.
+- **Relevant concepts:** self-verification, hallucination mitigation, clinical QA, iterative retrieval, factuality
+- **Impact:** Moderate impact. Cited more than 70% of comparable papers from its year (cited 4 times); venue averages 6.2 citations per paper over two years.
+- **Impact data (OpenAlex):** citation percentile 70; field-weighted citation impact 0.50 (1.0 is average); venue citation rate 6.2
+- **Summary:** The abstract reports VeReaFine, a Verifier-RAG pipeline for open-ended clinical question answering that interleaves retrieval, verification, and generation across up to three iterations. A two-stage dense retriever fetches and reranks passages, an 8B MedReason verifier filters them and issues feedback queries for missing evidence, and a 7B generator answers from vetted context before a final verification and refinement step. On the BioNLP 2025 ClinIQLink shared task, the abstract reports that the 7B generator with VeReaFine matches or surpasses a 32B medical model on open-ended reasoning metrics.
 - **Key findings (as stated in the abstract):**
-  - Only 44.7-50.6% of flagged claims were true hallucinations.
-  - Correction loops converged in 85.2-95.1% of cases, yet 35% of genuine final errors were introduced by correction.
-  - Single-run true-hallucination recall was 35.6-41.2%, and the three-run union was 71-80%.
-  - Final genuine-error rate was 1.7% of answers.
-- **Methodology:** The authors built a dataset of 160 questions over four ESC cardiology guidelines and ran a five-stage pipeline under four retrieval configurations and three independent runs, with manual auditing of refuted claims and blind expert review of accepted claims.
-- **Limitations:** The abstract reports that verifier agreement was only moderate (kappa = 0.505) and that only 44.7-50.6% of flagged claims were true hallucinations.
-- **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** unavailable
-- **Source:** DOI [10.48550/arxiv.2611.34427](https://doi.org/10.48550/arxiv.2611.34427) | [publication page](https://arxiv.org/abs/2611.34427) | [open-access copy](https://arxiv.org/pdf/2611.34427)
-- **Found via:** openalex, arxiv
-- **Verification:** verified (DOI found in DataCite registry; Title matches registry record; Publication year matches registry record; Found independently in 2 sources: openalex, arxiv)
-
-#### [10] MedRAG: Retrieval-Augmented Generation for Medical QA-Comparing Base and RAG-Augmented LLM Performance on Evidence from Peer-Reviewed Clinical Research
-
-- **Authors:** Kunal Dhanda
-- **Year:** 2026
-- **Venue:** SSRN Electronic Journal
-- **Type:** preprint (peer review: preprint)
-- **Relevance:** 88/100 (Strongly relevant)
-- **Score breakdown:** topic 32/40, question 27/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** Very relevant to medical QA with RAG and hallucination reduction, using a curated peer-reviewed clinical literature corpus and analyzing fabrication and confident substitution errors. It is slightly less centered on clinical or patient-facing QA than some guideline-based papers, but it directly addresses factuality and grounding.
-- **Relevant concepts:** medical QA, retrieval-augmented generation, hallucination patterns, evidence grounding, peer-reviewed clinical research
-- **Summary:** The abstract presents MedRAG, a retrieval-augmented generation system for medical QA that indexes peer-reviewed clinical research to improve evidence-grounded answering. It reports that the RAG-augmented model outperformed the base model on a small question set, eliminating fabrication and confident substitution hallucination patterns seen in the base model. The contribution is a lightweight clinical RAG setup showing improved factual accuracy on consumer hardware.
-- **Key findings (as stated in the abstract):**
-  - The base model achieved 0.760 accuracy while the RAG-augmented system achieved 1.000, a gain of 24 percentage points.
-  - Mean gold-keyword hit rate improved from 2.36 to 4.20 keywords per question.
-  - RAG eliminated both hallucination patterns identified in the base model: fabrication and confident substitution.
-- **Methodology:** The authors indexed 5025 peer-reviewed papers across 104 clinical domains, retrieved via PubMed and the Consensus academic search engine, embedded them with sentence-transformers, stored them in ChromaDB, and evaluated a local LLaMA 3.2 base model against its RAG-augmented counterpart on 25 medical QA questions.
+  - A 7B generator augmented with VeReaFine matches or surpasses a 32B medical model on open-ended reasoning metrics in the BioNLP 2025 ClinIQLink "LLM Lie-Detector" shared task.
+  - VeReaFine reduced multi-hop inverse step-identification errors by 26%.
+- **Methodology:** An iterative pipeline using BM-Retriever-410M and BM-Reranker-2B for retrieval, an 8B MedReason verifier for relevance filtering and feedback queries, and Qwen2.5-7B-Instruct for generation was evaluated on the BioNLP 2025 ClinIQLink shared task.
 - **Limitations:** Not stated in the abstract.
 - **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 1 (source: OpenAlex)
-- **Source:** DOI [10.2139/ssrn.6608518](https://doi.org/10.2139/ssrn.6608518) | [publication page](https://doi.org/10.2139/ssrn.6608518) | [open-access copy](https://doi.org/10.2139/ssrn.6608518)
-- **Found via:** crossref, openalex
-- **Verification:** verified (Record retrieved directly from Crossref, the DOI registration agency; Found independently in 2 sources: crossref, openalex)
+- **Citations:** 4 (source: OpenAlex)
+- **Source:** DOI [10.18653/v1/2025.bionlp-share.34](https://doi.org/10.18653/v1/2025.bionlp-share.34) | [publication page](https://doi.org/10.18653/v1/2025.bionlp-share.34) | [open-access copy](https://aclanthology.org/2025.bionlp-share.34.pdf)
+- **Found via:** openalex
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
+
+### 2024
+
+#### [12] Benchmarking Retrieval-Augmented Generation for Medicine
+
+- **Authors:** Guangzhi Xiong, Qiao Jin, Zhiyong Lu, Aidong Zhang
+- **Year:** 2024
+- **Venue:** Findings of the Association for Computational Linguistics: ACL (Findings of ACL)
+- **Type:** conference-paper (peer review: published-venue)
+- **Relevance:** 87/100 (Strongly relevant)
+- **Score breakdown:** topic 36/40, question 22/30, method and domain 19/20, scope 10/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Introduces the MIRAGE benchmark and MedRAG toolkit, systematically evaluating retrieval design for medical QA; it frames RAG as hallucination mitigation but measures accuracy rather than hallucination directly.
+- **Relevant concepts:** medical QA benchmarks, retrieval-augmented generation, retriever and corpus design, lost-in-the-middle
+- **Impact:** Exceptional impact. In the top 1% most cited for its field and year (cited 1045 times); published in a highly cited venue (17.7 citations per paper over two years).
+- **Impact data (OpenAlex):** citation percentile 100; field-weighted citation impact 60.94 (1.0 is average); venue citation rate 17.7
+- **Summary:** The abstract addresses the lack of best practices for configuring RAG systems in medicine by proposing MIRAGE, a benchmark of 7,663 questions from five medical QA datasets, and the MedRAG toolkit. Large-scale experiments compared 41 combinations of corpora, retrievers, and backbone LLMs. The abstract reports that MedRAG improves accuracy of six LLMs by up to 18% over chain-of-thought prompting, and the authors present the evaluations as practical guidelines for medical RAG implementation.
+- **Key findings (as stated in the abstract):**
+  - MedRAG improves the accuracy of six different LLMs by up to 18% over chain-of-thought prompting, elevating GPT-3.5 and Mixtral to GPT-4-level performance.
+  - The combination of various medical corpora and retrievers achieves the best performance.
+  - A log-linear scaling property was observed in medical RAG.
+  - "Lost-in-the-middle" effects were observed in medical RAG.
+- **Methodology:** The authors built the MIRAGE benchmark (7,663 questions from five medical QA datasets) and ran experiments with over 1.8 trillion prompt tokens on 41 combinations of corpora, retrievers, and backbone LLMs using the MedRAG toolkit.
+- **Limitations:** Not stated in the abstract.
+- **Evidence:** Abstract available; full text not reviewed.
+- **Citations:** 1045 (source: OpenAlex)
+- **Source:** DOI [10.18653/v1/2024.findings-acl.372](https://doi.org/10.18653/v1/2024.findings-acl.372) | [publication page](https://doi.org/10.18653/v1/2024.findings-acl.372) | [open-access copy](https://aclanthology.org/2024.findings-acl.372.pdf)
+- **Found via:** openalex
+- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
 ### 2023
 
-#### [11] Towards a Retrieval Augmented Generation System for Information on Suicide Prevention
+#### [15] Almanac: Retrieval-Augmented Language Models for Clinical Medicine
 
-- **Authors:** Pablo Ascorbe, María Campos, César Domínguez, Jónathan Heras, Ana Rosa Terroba-Reinares
+- **Authors:** William Hiesinger, Cyril Zakka, Akash Chaurasia, Rohan Shad, Alex R. Dalal, Jennifer Lynn Kim, et al.
 - **Year:** 2023
-- **Venue:** IEEE EMBS Special Topic Conference on Data Science and Engineering in Healthcare, Medicine and Biology
-- **Type:** conference-paper (peer review: published-venue)
+- **Venue:** Research Square
+- **Type:** preprint (peer review: preprint)
 - **Note:** older, highly cited work from outside the requested year range, included as background
-- **Relevance:** 88/100 (Strongly relevant)
-- **Score breakdown:** topic 38/40, question 24/30, method and domain 18/20, scope 8/10 (method: llm-rubric; confidence: high; based on: title and abstract)
-- **Why it matches:** This paper directly builds a retrieval-augmented generation question-answering system for suicide prevention using a medically curated corpus. It is relevant to clinical QA and retrieval design, though the abstract does not emphasize hallucination metrics or mitigation beyond using retrieved contexts.
-- **Relevant concepts:** retrieval-augmented generation, question-answering system, clinical/public health information, document retrieval, language model generation
-- **Summary:** The abstract describes a question-answering system for suicide prevention information built using retrieval-augmented generation. It reports that the system generates answers from a corpus of documents curated by psychologists and psychiatrists, and that alternative components were tested for retrieval and generation. The work presents the system as an initial step toward providing reliable, accessible information for suicide prevention.
+- **Relevance:** 80/100 (Strongly relevant)
+- **Score breakdown:** topic 34/40, question 22/30, method and domain 18/20, scope 6/10 (method: llm-rubric; confidence: high; based on: title and abstract)
+- **Why it matches:** Retrieval-augmented LLM for clinical guideline QA with physician-rated factuality and safety directly matches the topic; it predates the 2024-2026 window.
+- **Relevant concepts:** retrieval-augmented generation, clinical question answering, physician factuality evaluation, grounding in guidelines
+- **Impact:** High impact. Cited 122 times (no field-normalised figure is available).
+- **Summary:** The study develops Almanac, a retrieval-augmented large language model framework for medical guideline and treatment recommendations, motivated by LLMs' tendency to generate incorrect or toxic statements. It was evaluated on a novel dataset of 130 clinical scenarios by a panel of 5 board-certified and resident physicians. The abstract reports significant increases in factuality across all specialties, with improvements in completeness and safety.
 - **Key findings (as stated in the abstract):**
-  - The best option for retrieval was a BERT-based model.
-  - The best alternative for response generation was the Bertin model.
-  - The corpus of documents was curated by psychologists and psychiatrists.
-- **Methodology:** The abstract states that the authors developed a retrieval-augmented generation question-answering system and tested several alternatives for the embedding model and the language model.
-- **Limitations:** Not stated in the abstract.
+  - Significant increases in factuality (mean of 18% at p-value &lt; 0.05) across all specialties.
+  - Improvements in completeness and safety were reported.
+- **Methodology:** Almanac was evaluated on a novel dataset of clinical scenarios (n = 130) assessed by a panel of 5 board-certified and resident physicians.
+- **Limitations:** The abstract emphasises the importance of careful testing and deployment to mitigate the models' shortcomings but does not state specific limitations of the study.
 - **Evidence:** Abstract available; full text not reviewed.
-- **Citations:** 6 (source: OpenAlex)
-- **Source:** DOI [10.1109/ieeeconf58974.2023.10404508](https://doi.org/10.1109/ieeeconf58974.2023.10404508) | [publication page](http://dx.doi.org/10.1109/ieeeconf58974.2023.10404508)
-- **Found via:** openalex
-- **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
-
-#### [12] Assessment of Artificial Intelligence Language Models and Information Retrieval Strategies for QA in Hematology
-
-- **Authors:** Maria R Cervera, David Bermejo-Peláez, Miguel Gómez-Álvarez, Marta Hidalgo Soto, Ana Mendoza-Martínez, Adriana Oñós Clausell, et al.
-- **Year:** 2023
-- **Venue:** Blood
-- **Type:** other (peer review: unknown)
-- **Note:** older, highly cited work from outside the requested year range, included as background
-- **Relevance:** 61/100 (Moderately relevant)
-- **Score breakdown:** topic 28/40, question 15/30, method and domain 12/20, scope 6/10 (method: llm-rubric; confidence: low; based on: title and metadata only (no abstract available))
-- **Why it matches:** The title indicates evaluation of language models and information retrieval strategies for hematology QA, which is plausibly close to clinical RAG. However, with no abstract, the exact focus on hallucination, grounding, or generated-answer evaluation is uncertain and must be scored conservatively.
-- **Relevant concepts:** hematology, question answering, language models, information retrieval, evaluation
-- **Evidence:** Metadata only; no abstract was available, so nothing was summarized.
-- **Citations:** 6 (source: OpenAlex)
-- **Source:** DOI [10.1182/blood-2023-178528](https://doi.org/10.1182/blood-2023-178528) | [publication page](https://doi.org/10.1182/blood-2023-178528)
+- **Citations:** 122 (source: OpenAlex)
+- **Source:** DOI [10.21203/rs.3.rs-2883198/v1](https://doi.org/10.21203/rs.3.rs-2883198/v1) | [publication page](https://doi.org/10.21203/rs.3.rs-2883198/v1) | [open-access copy](https://www.researchsquare.com/article/rs-2883198/latest.pdf)
 - **Found via:** openalex
 - **Verification:** verified (DOI found in Crossref registry; Title matches registry record; Publication year matches registry record)
 
@@ -326,134 +433,152 @@ Each statement is labelled: _reported by authors_, _synthesized across papers_, 
 
 ### Foundational and background work
 
-- [11] This earlier RAG question-answering system in a healthcare-adjacent domain provides a pre-window example of curated-document retrieval and component comparison that later clinical QA papers build on conceptually.
-- [12] Although the digest gives no findings, the title and metadata indicate earlier work on AI language models and information retrieval strategies for hematology QA, making it plausible background for the 2024–2026 clinical RAG line.
+- [15] Predates the search window and is labelled high impact; it established physician-evaluated retrieval augmentation for clinical recommendations with factuality, completeness and safety gains.
+- [12] Labelled exceptional impact; it provides the MIRAGE benchmark and MedRAG toolkit, with configuration findings such as lost-in-the-middle and log-linear scaling that frame later medical RAG design.
 
 ### Year-by-year evolution
 
-- **2023:** The pre-window work establishes the basic retrieval-augmented QA pattern in a healthcare context by curating domain documents and comparing retrieval/generation components, but the digest does not provide enough detail to assess hallucination handling directly. [11, 12]
-- **2026:** The 2026 papers broaden the field from accuracy-focused RAG to safer and more diagnostic systems: some reduce hallucinations via guideline or literature grounding, some add verification or layered error analysis, and others propose risk-calibrated abstention and auditable reasoning traces. [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+- **2023:** Early clinical RAG framework evaluated by a physician panel, showing factuality gains over unaugmented LLMs. [15]
+- **2024:** Large-scale systematic benchmarking of medical RAG configurations (corpora, retrievers, LLMs) on multiple-choice QA. [12]
+- **2025:** Multi-component RAG frameworks with query rewriting, safety filters and iterative verifier-guided retrieval. Work began to distinguish factuality from faithfulness hallucinations and to address open-ended clinical QA. [3, 5]
+- **2026:** Work from this year falls into four strands: - Atomic-fact and claim-level verification with confidence or risk calibration. - Domain-specific guideline grounding with physician rating. - Critical examination of verifier reliability, blinding and traceability. - A systematic review calling for safety-oriented, prospective evaluation. [1, 2, 4, 6, 7, 8, 9, 10, 11, 13, 14]
 
 ### Major research themes
 
-- **Hallucination reduction through retrieval grounding:** Many papers test whether grounding generation in retrieved clinical or biomedical evidence reduces fabricated or unsupported content, often reporting lower hallucination rates and better factual consistency, though not elimination of errors. [2, 5, 10]
-- **Verification and post-generation correction:** Several studies move beyond conditioning generation on evidence and instead verify claims or explanations after generation, using entailment, claim auditing, or revise-and-correct loops to catch unsupported statements. [5, 9]
-- **Safety, trustworthiness, and answerability control:** A growing strand argues that high-stakes medical RAG needs abstention, escalation, and safety-aware decision policies rather than unconditional answering, because evidence traceability alone is not enough. [3, 6, 4]
-- **Evaluation frameworks for factuality and hallucination:** Recent work develops layered or claim-level evaluation to localize where hallucinations arise and to align automatic metrics with expert judgment more closely than end-to-end scoring. [8, 9, 7]
-- **Retrieval design and source selection:** Papers compare embedding models, chunking, hybrid retrieval, restricted source pools, and full-text knowledge bases, showing that retrieval architecture strongly shapes reliability and grounding quality. [7, 2, 4, 6, 10]
-- **Auditable and clinically aligned reasoning:** Some systems emphasize explicit reasoning traces, citations, and reflective or self-critic mechanisms so that answers can be inspected and tied back to evidence, aiming to improve trustworthiness in clinical use. [1, 4, 3]
+- **Benchmarking and configuring medical RAG:** Large-scale and comparative benchmarks of corpora, retrievers, LLMs and retrieval architectures, mostly measuring accuracy on medical QA datasets. [12, 3, 13, 9, 15]
+- **Claim-level verification and self-correction:** Pipelines that decompose answers into atomic facts or claims and verify them with NLI or LLM verifiers, then revise or filter, iterating retrieval where evidence is missing. [1, 2, 4, 5, 11]
+- **Guideline- and source-restricted grounding in specific clinical domains:** RAG grounded in curated guidelines or restricted authoritative sources for cardiology, oncology, diabetes, drugs, IBD and postoperative care, typically with physician evaluation. [2, 6, 7, 9, 10, 13, 14, 15]
+- **Validity of hallucination measurement:** Work questioning how hallucination, faithfulness and citation accuracy are measured. It examines verifier precision and recall, judge–expert agreement, failed blinding, and traceability versus correctness. [2, 7, 9, 13, 8]
+- **Safety, answerability and deployment readiness:** Emphasis on abstention, risk calibration, safety netting, emergency-intent handling and the need for human oversight and prospective validation. [11, 8, 13, 14, 6, 7]
 
 ### Common methodologies
 
-- Most studies evaluate small to moderate clinical QA benchmarks with human or expert annotation, often using physicians or claim-level auditing to judge factuality, safety, or hallucination. [2, 6, 9] _(reported by authors)_
-- Several papers use matched no-retrieval versus RAG comparisons to isolate the effect of grounding on answer quality and hallucination rates. [6, 10] _(reported by authors)_
-- Common retrieval designs include hybrid dense-sparse retrieval, restricted-source retrieval, and embedding-model ablations with chunking comparisons. [2, 4, 7, 10] _(reported by authors)_
-- Post-generation verification appears in the form of sentence-level entailment checks, claim-by-claim audits, and correction loops that compare generated statements against evidence. [5, 9] _(reported by authors)_
-- Some papers use LLM-as-judge evaluation to rate reasoning soundness, grounding, trustworthiness, or consistency alongside standard accuracy metrics. [1, 4] _(reported by authors)_
-- Layered decomposition of the pipeline into retrieval, reasoning, and generation is used to localize hallucination sources and compare against holistic metrics. [8] _(reported by authors)_
+- Physician or expert rubric-based rating of generated answers on criteria such as accuracy, safety, completeness and faithfulness, often with inter-rater reliability reported. Some studies derive hallucination from an accuracy threshold. [1, 6, 7, 9, 13, 15] _(synthesized across papers)_
+- Automated hallucination metrics: NLI-based unsupported-response rates, faithfulness and factual-accuracy scores, and factuality versus faithfulness hallucination rates. [3, 4, 10] _(synthesized across papers)_
+- LLM-as-a-judge scoring, sometimes calibrated against experts (Spearman ρ = 0.81 in one study) and sometimes used alone. [9, 13, 14] _(synthesized across papers)_
+- Retrieval and citation metrics: recall@k, context recall and precision, citation groundedness, and verification that cited PMIDs exist. [7, 9, 13] _(synthesized across papers)_
+- Paired within-model comparisons with and without retrieval, and ablations across retrieval configurations or architectures. [2, 6, 7, 9, 13] _(synthesized across papers)_
+- Accuracy on established multiple-choice medical QA benchmarks such as MedQA, PubMedQA, MedMCQA and BioASQ. [3, 4, 12] _(synthesized across papers)_
+- Manual auditing of verifier decisions to estimate verifier precision, recall and the miss rate on accepted claims. [2] _(reported by authors)_
 
 ### Emerging approaches
 
-- Risk-calibrated systems that can answer, redact, or abstain based on evidence sufficiency are becoming a prominent direction for safer clinical RAG. [3] _(reported by authors)_
-- Newer systems increasingly expose reasoning traces and citations so that answers are auditable rather than only fluent. [1, 4] _(reported by authors)_
-- Post-generation factuality checks using external biomedical literature as a verification memory are emerging as a complement to retrieval-conditioned generation. [5] _(reported by authors)_
-- Layered hallucination diagnosis is an emerging evaluation strategy that separates retrieval, reasoning, and generation failures instead of treating the output as a single black box. [8] _(reported by authors)_
-- Restricted-retrieval designs that limit evidence to vetted sources such as PubMed, ClinicalTrials.gov, FDA records, or physician-reviewed guidelines are increasingly used to improve trustworthiness. [2, 4] _(reported by authors)_
+- Atomic-fact decomposition with per-fact verification, correction and source tracing for fact-level explainability. [1, 2] _(synthesized across papers)_
+- Confidence-aware and risk-tiered conformal calibration that lets a system answer, redact unsupported claims, or abstain and escalate. [4, 11] _(synthesized across papers)_
+- Iterative, verifier-guided retrieval in which feedback queries fetch missing evidence, enabling smaller generators to match larger medical models. [5] _(reported by authors)_
+- Graph-based and hybrid symbolic–neural retrieval, though one comparison found little added benefit over vector RAG. [8, 13] _(synthesized across papers)_
+- Locally deployable open-weight models with guideline grounding for low-resource languages and privacy-sensitive settings. [6, 7] _(synthesized across papers)_
+- Measuring the measurement itself: repeated verifier runs, blinding checks and separating traceability from clinical correctness. [2, 7, 9] _(synthesized across papers)_
 
 ### Areas of agreement
 
-- Several papers agree that retrieval can reduce hallucination, but only when the retrieved evidence is high quality and the model is constrained to use it carefully. [2, 5, 10] _(synthesized across papers)_
-- There is broad agreement that traceable citations or authentic retrieved documents are helpful, yet they do not by themselves guarantee clinical correctness or safety. [1, 6, 7] _(synthesized across papers)_
-- Multiple studies converge on the view that hallucination should be measured at more than one level, including claim verification, factual consistency, and clinical safety, not just end-to-end answer similarity. [5, 8, 9] _(synthesized across papers)_
-- The papers broadly agree that more controlled source selection and better retrieval design improve grounding, though the best choice depends on the setting. [2, 4, 7, 10] _(synthesized across papers)_
+- Retrieval grounding generally reduces hallucination or unsupported claims relative to non-retrieval LLMs, especially in guideline-based tasks. [3, 4, 6, 8, 9, 10, 15] _(synthesized across papers)_
+- Residual hallucinations persist even with retrieval and verification, so human or clinical oversight remains necessary. [2, 6, 8, 9, 13] _(synthesized across papers)_
+- Gains from retrieval are largest for weaker base models, and base-model choice matters as much as retrieval. [6, 9] _(synthesized across papers)_
+- Verification layers added on top of retrieval further reduce hallucinations beyond conventional RAG. [1, 4, 5] _(synthesized across papers)_
+- Current evaluation lacks prospective clinical validation, and stronger safety-oriented evaluation is needed before deployment. [8, 11, 13, 14] _(synthesized across papers)_
 
 ### Areas of disagreement
 
-- Evidence traceability is treated as necessary but insufficient in some studies, because retrieved PMIDs can be authentic while the final answer is still unsafe or incorrect, whereas other papers report that stronger grounding and explicit citations substantially improve perceived trustworthiness and accuracy. [6, 1, 10] _(synthesized across papers)_
-- One line of work suggests verification and correction loops can drive final error rates very low, but another argues that verifier outputs themselves are unreliable and must be measured directly rather than trusted as ground truth. [9] _(reported by authors)_
+- Whether RAG reliably improves clinical correctness and safety is contested. Several studies report large gains, while a perioperative IBD study found inconsistent accuracy gains, no reliable safety benefit and reduced faithfulness for one model. [7, 9, 10] _(synthesized across papers)_
+- Claim-level verification is presented as a strong mitigation with high detection rates, yet a manual audit found only about half of flagged claims were true hallucinations, low single-run recall, and errors introduced by correction. [1, 2] _(synthesized across papers)_
+- The value of retrieval architecture is unclear. One study reports that combining corpora and retrievers matters for performance, while another found that augmentation itself, not graph versus vector architecture, explained most of the difference. [12, 13] _(inferred by PaperTrail)_
 
 ### Limitations of existing research
 
-- Across the retrieved studies, hallucination is often reduced or diagnosed with small benchmarks, simulated scenarios, or restricted question sets rather than large-scale prospective clinical evaluation. [2, 4, 6, 9, 10] _(synthesized across papers)_
-- Several papers show that source traceability or retrieval correctness does not guarantee clinical correctness, safety, or faithfulness, so evidence-grounding metrics alone are insufficient as a proxy for reliable answers. [6, 7, 8] _(synthesized across papers)_
-- Verification and correction loops can themselves be unreliable: flagged claims are not always true hallucinations, and correction can introduce new errors. [9] _(reported by authors)_
-- Restricted or guideline-grounded retrieval can improve factuality, but the retrieved evidence may still leave residual hallucinations and narrower scope, requiring human oversight. [2, 4, 6] _(synthesized across papers)_
-- Some papers emphasize that current evaluation pipelines are still incomplete, with limited agreement between automated judges and expert judgment or reliance on a single judge model. [4, 8, 9] _(synthesized across papers)_
+- Claim-level verifiers, which several mitigation pipelines depend on, are themselves unreliable: in an ESC cardiology study only 44.7-50.6% of flagged claims were true hallucinations, single-run recall was 35.6-41.2%, verifier agreement was moderate (kappa = 0.505), and 35% of genuine final errors were introduced by correction. [2] _(reported by authors)_
+- Evaluation practice is largely retrospective and metric-driven, with limited clinician involvement and no prospective clinical outcome studies, according to a systematic review of 30 studies. Several primary studies likewise call for prospective validation or human oversight. [8, 9, 13, 14] _(synthesized across papers)_
+- Hallucination is often scored by an LLM-as-a-judge, sometimes a single judge model or the same model family used for generation, rather than by independent clinical adjudication. One study notes that judge-expert agreement may reflect shared calibration rather than independence from expert bias. [9, 13, 14] _(synthesized across papers)_
+- Blinding of human raters is difficult because retrieval-augmented answers are recognizable: experts identified them with 98.5% accuracy. This weakens human-rated comparisons between RAG and no-RAG conditions. [9] _(reported by authors)_
+- Many evaluation sets are small and narrow in domain: 10 questions, 40 questions, 50 questions, 150 questions, 160 questions and 130 scenarios. Each typically covers a single guideline or specialty, which limits how far the results generalize. [14, 6, 7, 9, 10, 2, 15] _(synthesized across papers)_
+- No configuration eliminated hallucination, and residual errors after RAG were described as specific, confident and potentially harmful. Residual hallucinations despite retrieved context recur as a failure mode across the literature. [6, 8, 9] _(synthesized across papers)_
+- Evidence traceability does not ensure clinical reliability. Authentic PubMed references accompanied incorrect or unsafe conclusions, patient safety showed no reliable benefit from RAG, and faithfulness decreased with RAG for one model. [7] _(reported by authors)_
+- Benefits of retrieval depend heavily on the base model. Accuracy gains were concentrated in weaker models and were small or non-significant for strong ones. [6, 7, 9] _(synthesized across papers)_
+- Some proposed safety frameworks, such as risk-calibrated abstention, remain unvalidated protocol papers without empirical results. [11] _(reported by authors)_
+- Hallucination is defined and measured inconsistently across studies, which makes comparison difficult. Examples include NLI-based unsupported-response rates, an accuracy threshold below 0.70, factuality versus faithfulness hallucination rates, citation groundedness, and benchmark accuracy. [3, 4, 6, 9, 12, 8] _(synthesized across papers)_
 
 ### Potential research gaps
 
 > Potential gaps are hypotheses inferred from the papers retrieved in this search window. A topic missing from these results may still be well studied elsewhere; check before claiming novelty.
 
-- The retrieved papers do not appear to fully address how hallucination behaves under broader, multi-domain clinical QA workloads with more diverse question types and longer-answer generation; the closest studies are small or domain-specific benchmarks in Bangla diabetes, perioperative IBD, ESC cardiology, and a textbook corpus. [2, 6, 7, 9, 10] _(inferred by PaperTrail)_
-- The retrieved papers do not appear to comprehensively separate retrieval failure, reasoning failure, and generation failure in a unified empirical setting, even though one paper proposes such decomposition and another layered evaluation framework. [3, 8] _(inferred by PaperTrail)_
-- The retrieved papers do not appear to establish robust standards for evaluating verifier quality, despite evidence that verifier outputs are only moderately aligned with human judgment and can misclassify non-hallucinations as hallucinations and that layered evaluation better matches expert judgment. [8, 9] _(inferred by PaperTrail)_
-- The retrieved papers do not appear to extensively study post-generation correction strategies that prevent correction-induced errors or quantify when verify-and-revise loops should abstain, although one paper shows correction can create new errors and another proposes abstention/escalation as a policy. [3, 9] _(inferred by PaperTrail)_
-- The retrieved papers do not appear to compare hallucination reduction strategies under matched clinical safety criteria and cost/latency trade-offs, even though some methods improve factuality while becoming slower, more narrowly scoped, or still requiring oversight. [2, 4, 6, 10] _(inferred by PaperTrail)_
+- The retrieved papers do not appear to address how to calibrate or validate the verifiers used in verify-and-revise pipelines across settings. This is motivated by evidence that verifier reliability, not generation, is the limiting factor, while other pipelines report gains using NLI or LLM verifiers without auditing them. [2, 1, 4, 5] _(inferred by PaperTrail)_
+- The retrieved papers do not appear to link hallucination metrics to patient-level clinical outcomes or prospective deployment. The review found no prospective outcome studies, and several studies call for prospective validation. [8, 13, 9] _(inferred by PaperTrail)_
+- The retrieved papers do not appear to offer a standardized, shared taxonomy and metric suite for clinical hallucination that separates traceability, faithfulness, correctness and safety. This is motivated by divergent operationalizations and by the finding that these dimensions can diverge. [3, 4, 6, 7, 8] _(inferred by PaperTrail)_
+- The retrieved papers appear to offer limited empirical evaluation of answerability control and abstention, meaning refusing or escalating when evidence is insufficient, in clinical RAG. The idea is proposed but not tested, and emergency-intent and out-of-scope handling remained weak. [11, 13] _(inferred by PaperTrail)_
+- The retrieved papers include little work on non-English and low-resource clinical settings, with one Bangla diabetes study as the exception. It is unclear whether findings from English benchmarks transfer. [6, 12] _(inferred by PaperTrail)_
+- The retrieved papers do not appear to isolate which retrieval-design components drive hallucination reduction. One study argues that augmentation itself, not architecture, explains most gains and calls for formal ablations. Other work reports lost-in-the-middle effects and benefits from combining corpora. [13, 12, 8] _(inferred by PaperTrail)_
 
 ### Suggested future research directions
 
-- Develop larger, multi-domain clinical QA benchmarks that measure hallucination, faithfulness, and safety across diverse specialties, answer lengths, and retrieval conditions, extending the small or domain-restricted settings used here. [2, 6, 7, 9, 10] _(inferred by PaperTrail)_
-- Build evaluation protocols that score retrieval, reasoning, generation, and verification separately, so failures can be localized and compared against expert judgment rather than relying only on end-to-end metrics. [8, 9] _(inferred by PaperTrail)_
-- Design verifier-calibration and abstention mechanisms that treat uncertain verification as a first-class outcome, reducing the chance that false-positive refutations or correction loops introduce new clinical errors. [3, 9] _(inferred by PaperTrail)_
-- Test retrieval strategies that balance factual grounding with scope and latency, for example by comparing restricted vetted-source retrieval, hybrid dense-sparse retrieval, and full-text retrieval under the same clinical QA tasks. [2, 4, 6, 7, 10] _(inferred by PaperTrail)_
-- Validate hallucination-reduction methods with prospective or governed clinical review, because several papers are still demonstrations or abstract-level protocols rather than controlled clinical evaluations. [3, 4, 6] _(inferred by PaperTrail)_
+- Develop verifier-audit protocols that report the verifier's precision and recall against human judgment. Explore ensembles, such as multi-run unions that raised recall to 71-80%, and guard against errors introduced during correction. [2, 1, 4] _(inferred by PaperTrail)_
+- Conduct prospective, clinician-in-the-loop evaluations on authentic patient messages and clinical workflows, measuring safety outcomes rather than benchmark accuracy alone. [8, 13, 6] _(inferred by PaperTrail)_
+- Design evaluation protocols that report citation authenticity, citation support and faithfulness, clinical correctness, and harm as separate metrics. Use condition-blind or independent adjudication to address blinding failures and the risk that an LLM judge shares bias with experts. [7, 9, 13] _(inferred by PaperTrail)_
+- Empirically validate risk-tiered abstention and redaction policies with conformal calibration on public biomedical QA datasets and in governed clinical review. [11, 4] _(inferred by PaperTrail)_
+- Build larger, multi-specialty and multilingual clinical long-form QA benchmarks with claim-level hallucination annotation. These would complement multiple-choice benchmarks and small single-guideline sets. [12, 3, 6, 9, 10] _(inferred by PaperTrail)_
+- Run controlled ablations across base model strength, retriever type, corpus and graph components to determine when retrieval reduces hallucination. Studies suggest this depends on the base model and that retrieval architecture may matter less than augmentation itself. [6, 9, 13, 12] _(inferred by PaperTrail)_
 
 ### Recommended reading order
 
-1. [7] Start here for a transparent baseline on how retrieval quality, embeddings, and chunking affect evidence-grounded medical QA, including how often answers still lack supporting evidence.
-2. [10] Next, read a compact example showing how RAG can eliminate specific hallucination patterns in a small clinical QA setup.
-3. [5] Then study a post-generation verification approach that reduces hallucination by checking generated explanations against biomedical literature.
-4. [8] Read this to understand how to diagnose where hallucinations arise across retrieval, reasoning, and generation layers.
-5. [9] This paper is useful for seeing how claim auditing and correction loops behave in a guideline-grounded clinical pipeline, including verifier failure modes.
-6. [2] Read this to see a guideline-grounded RAG system evaluated directly for hallucination reduction in a non-English clinical setting.
-7. [6] Use this to learn why evidence authenticity and clinical reliability must be evaluated separately, even when retrieved sources are verifiable.
-8. [1] This paper shows a stronger reasoning-and-retrieval agentic design with explicit citations and judge-based assessments of grounding and trustworthiness.
-9. [3] Finish with this framework paper to understand the safety-oriented direction of the field, especially abstention and escalation when evidence is insufficient.
-10. [4] Include this if you want a concrete restricted-retrieval reasoning system that emphasizes auditable traces and trustworthiness in clinical QA.
+1. [8] Systematic review that maps architectures, evidence for mitigation and evaluation gaps.
+2. [15] Early, high-impact clinical RAG study that sets up the physician-evaluated factuality paradigm.
+3. [12] Exceptional-impact benchmark and toolkit that offers medical RAG configuration guidance.
+4. [3] Shows a multi-component RAG framework and separates factuality from faithfulness hallucination.
+5. [1] High-impact atomic fact-checking approach to reduction and explainability.
+6. [2] Essential counterpoint auditing how reliable claim-level verifiers actually are.
+7. [9] Careful benchmark that addresses blinding, judge calibration and citation groundedness.
+8. [7] Shows that traceable sources do not ensure correct or safe answers.
+9. [4] NLI-based, confidence-aware verification with quantified unsupported-response rates.
+10. [11] Framework for abstention and risk calibration that points to future evaluation designs.
 
 ## References
 
-[1] Yiqing Zhang, Xiaozhong Liu, Fabrício Murai (2026). PubMed Reasoner: Dynamic Reasoning-based Retrieval for Evidence-Grounded Biomedical Question Answering. Proceedings of the conference - Association for Computational Linguistics. Meeting. https://doi.org/10.18653/v1/2026.acl-long.763
+[1] Juraj Vladika, Annika Domres, Mai Nguyen, Rebecca Moser, Jana Nano, Felix Busch, et al. (2026). Improving Reliability and Explainability of Medical Question Answering Through Atomic Fact-Checking in Retrieval-Augmented Large Language Models: Creation and Validation Study. Journal of medical Internet research. https://doi.org/10.2196/92090
 
-[2] Kamrul Hasan Nahid, Mahfuz Anam, Md. Tanvir Hossain Saon, Omma Hafsa Any, Rockybul Hassan, Md. Musfique Anwar (2026). BanglaDiaHallu: Hallucinations of large language models and the effect of guideline-grounded retrieval-augmented generation in Bangla diabetes question answering. medRxiv. https://doi.org/10.64898/2026.10.14.26365587
+[2] Ilkin Masimov, Rufana Baghirli, Muhammad Rashid (2026). Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization. arXiv. https://arxiv.org/abs/2611.34427
 
-[3] Prudvi Saisaran Ponduru (2026). CARE-RAG: Clinically Aligned Risk-Calibrated Evidence-Aware Retrieval-Augmented Generation for Safe Medical Question Answering. INTERANTIONAL JOURNAL OF SCIENTIFIC RESEARCH IN ENGINEERING AND MANAGEMENT. https://doi.org/10.55041/ijsrem62213
+[3] Dingqiao Wang, Jinguo Ye, Jingni Li, Jiangbo Liang, Qikai Zhang, Qiuling Hu, et al. (2025). Enhancing Large Language Models for Improved Accuracy and Safety in Medical Question Answering: Comparative Study. JMIR medical education. https://doi.org/10.2196/70190
 
-[4] Simin Kim (2026). Implementing Self-Discover Reasoning for Trustworthy Medical Question Answering A Restricted-Retrieval Reasoning System (MedSAFE) for Reducing Hallucination in Clinical Question Answering. https://doi.org/10.2139/ssrn.7145318
+[4] K. S. Reddy, Shirina Samreen (2026). Hybrid retrieval–verification framework for hallucination reduction in medical LLMs. Scientific Reports. https://doi.org/10.1038/s41598-026-75909-y
 
-[5] Prathyusha Dokku, Md Belayat Hossain (2026). Retrieval-Grounded Hallucination Mitigation for Medical Question Answering with LLMs. 2026 IEEE International Conference on Systems, Man, and Cybernetics (SMC). https://doi.org/10.1109/smc63593.2026.11788977
+[5] Pakawat Phasook, Rapepong Pitijaroonpong, Jiramet Kinchagawat, Amrest Chinkamol, Tossaporn Saengja, Kiartnarin Udomlapsakul, et al. (2025). VeReaFine: Iterative Verification Reasoning Refinement RAG for Hallucination-Resistant on Open-Ended Clinical QA. Workshop on Biomedical Language Processing (BioNLP). https://doi.org/10.18653/v1/2025.bionlp-share.34
 
-[6] Wenjing Hu, Yaoyao Cai, Liang Sun, Baojun Huang (2026). Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD. Journal of multidisciplinary healthcare. https://doi.org/10.2147/jmdh.s640102
+[6] Kamrul Nahid, Mahfuz Anam, Md. Shahadat Hossain, Omma Hafsa Any, K. M. Rockybul Hassan, Md. Musfique Anwar (2026). BanglaDiaHallu: Hallucinations of large language models and the effect of guideline-grounded retrieval-augmented generation in Bangla diabetes question answering. medRxiv. https://doi.org/10.64898/2026.10.14.26365587
 
-[7] Ayesha Qasim, Jesus Jaime Moreno Escobar, Christian Efraín Maldonado-Sifuentes, Zia-ud-din Akhtar, Shazia Qasim, Hiram Calvo (2026). Evidence-based clinical question answering using retrieval-augmented generation (RAG) and open-source large language models. Scientific Reports. https://doi.org/10.1038/s41598-026-74252-6
+[7] Wenjing Hu, Yaoyao Cai, Liang Sun, Baojun Huang (2026). Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD. Journal of multidisciplinary healthcare. https://doi.org/10.2147/jmdh.s640102
 
-[8] Eliza Baker, Graham Ward, Nadia Masri (2026). Layered Hallucination Evaluation for Medical Question Answering Across Medical RAG Pipelines. Algorithms and Intelligence. https://doi.org/10.66238/alg.intell.v2i2.41
+[8] Sumit Barua, Charles Barnabas Rodgers (2026). Retrieval-Augmented Large Language Models for Clinical Decision Support: A Systematic Review of Hallucination Mitigation and Evidence Grounding. https://doi.org/10.21203/rs.3.rs-9741159/v1
 
-[9] Ilkin Masimov, Rufana Baghirli, Muhammad Rashid (2026). Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization. arXiv. https://doi.org/10.48550/arxiv.2611.34427
+[9] Andreas Vollmer, Lara Schorn, Felix Schrader, Norbert Kübler, Christoph K. Sproll, Michael Vollmer, et al. (2026). A Self-Controlled Benchmark of Retrieval-Augmented Generation for Large Language Models on Clinical Guideline Questions. Diagnostics. https://doi.org/10.3390/diagnostics16152456
 
-[10] Kunal Dhanda (2026). MedRAG: Retrieval-Augmented Generation for Medical QA-Comparing Base and RAG-Augmented LLM Performance on Evidence from Peer-Reviewed Clinical Research. SSRN Electronic Journal. https://doi.org/10.2139/ssrn.6608518
+[10] Pratik Kumar, Rajat Verma (2026). Retrieval-Augmented Generation for Reducing Hallucinations in Drug-Related Question Answering Systems. Research Square. https://doi.org/10.21203/rs.3.rs-10186581/v1
 
-[11] Pablo Ascorbe, María Campos, César Domínguez, Jónathan Heras, Ana Rosa Terroba-Reinares (2023). Towards a Retrieval Augmented Generation System for Information on Suicide Prevention. IEEE EMBS Special Topic Conference on Data Science and Engineering in Healthcare, Medicine and Biology. https://doi.org/10.1109/ieeeconf58974.2023.10404508
+[11] Prudvi Saisaran Ponduru (2026). CARE-RAG: Clinically Aligned Risk-Calibrated Evidence-Aware Retrieval-Augmented Generation for Safe Medical Question Answering. INTERANTIONAL JOURNAL OF SCIENTIFIC RESEARCH IN ENGINEERING AND MANAGEMENT. https://doi.org/10.55041/ijsrem62213
 
-[12] Maria R Cervera, David Bermejo-Peláez, Miguel Gómez-Álvarez, Marta Hidalgo Soto, Ana Mendoza-Martínez, Adriana Oñós Clausell, et al. (2023). Assessment of Artificial Intelligence Language Models and Information Retrieval Strategies for QA in Hematology. Blood. https://doi.org/10.1182/blood-2023-178528
+[12] Guangzhi Xiong, Qiao Jin, Zhiyong Lu, Aidong Zhang (2024). Benchmarking Retrieval-Augmented Generation for Medicine. Findings of the Association for Computational Linguistics: ACL (Findings of ACL). https://doi.org/10.18653/v1/2024.findings-acl.372
+
+[13] Srinivasagam Prabha, Bernardo G Collaco, Carina Rosa Malena, Syed Ali Haider, Nadia Wood, Antonio Jorge Forte (2026). Graph-Enhanced Retrieval-Augmented Generation for Postoperative Patient Question Answering: A Comparative Evaluation of Knowledge Graph, Retrieval-Augmented Generation, and Hybrid GraphRAG Approaches. Bioengineering (Basel, Switzerland). https://doi.org/10.3390/bioengineering13101097
+
+[14] Simin Kim (2026). Implementing Self-Discover Reasoning for Trustworthy Medical Question Answering A Restricted-Retrieval Reasoning System (MedSAFE) for Reducing Hallucination in Clinical Question Answering. https://doi.org/10.2139/ssrn.7145318
+
+[15] William Hiesinger, Cyril Zakka, Akash Chaurasia, Rohan Shad, Alex R. Dalal, Jennifer Lynn Kim, et al. (2023). Almanac: Retrieval-Augmented Language Models for Clinical Medicine. Research Square. https://doi.org/10.21203/rs.3.rs-2883198/v1
 
 ## How this search was run
 
-- **Queries:** `retrieval-augmented generation for clinical question answering`; `retrieval augmented generation clinical qa`; `medical question answering hallucination`; `clinical question answering factuality`; `grounded generation biomedical qa`
-- **openalex:** 5 queries, 60 records
-- **crossref:** 5 queries, 60 records
-- **arxiv:** 5 queries, 60 records
-- **europepmc:** 5 queries, 60 records
+- **Queries:** `retrieval-augmented generation for clinical question answering`; `retrieval-augmented generation clinical question answering hallucination`; `medical large language model hallucination evaluation metrics`; `RAG faithfulness factuality biomedical QA benchmark`; `reducing hallucination medical LLM retrieval grounding`
+- **openalex:** 5 queries, 74 records
+- **crossref:** 5 queries, 75 records
+- **arxiv:** 5 queries, 75 records
+- **europepmc:** 5 queries, 73 records
 - **semanticscholar:** skipped (SEMANTIC_SCHOLAR_API_KEY is not set (keyless access is rate limited))
-- **Pipeline:** 256 records retrieved, 199 after de-duplication, 51 scored, 12 selected; 11 LLM calls
-- **Filters:** year from: 2024, year to: 2026, max results: 12, min relevance: 40, peer review: any, open access only: False, include foundational: True
+- **Pipeline:** 313 records retrieved, 247 after de-duplication, 70 scored, 15 selected; 12 LLM calls
+- **Filters:** year from: 2024, year to: 2026, max results: 15, min relevance: 40, peer review: any, open access only: False, include foundational: True
 
 ### Limitations of this search
 
-- 184 candidate works matched the filters; the 36 with the strongest keyword match were assessed for relevance.
-- 1 selected paper(s) had no abstract available and were assessed on title and metadata only.
+- 231 candidate works matched the filters; 54 were assessed for relevance: those with the strongest keyword match, plus up to 9 of the most cited among the rest.
+- Impact levels come from OpenAlex citation and venue data. They show how much attention a paper and its venue have received, not whether it is correct, and they say little about papers from the last year or two.
 - Results are limited to works published 2024-2026 that the searched providers index; this is not an exhaustive review.
 - Up to 5 older, highly cited works may be included as background reading; that search is limited to OpenAlex and is not a complete history of the field.
 
 ---
-Generated by PaperTrail 0.1.0. Session `20261222-144125-31d66f`.
+Generated by PaperTrail 0.1.0. Session `20261222-164521-825338`.

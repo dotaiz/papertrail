@@ -21,7 +21,7 @@ from papertrail.core.config import Settings
 from papertrail.core.errors import LLMError, PaperTrailError
 from papertrail.core.http import HttpClient
 from papertrail.core.store import SessionStore
-from papertrail.models.paper import Paper
+from papertrail.models.paper import IMPACT_RANK, Paper
 from papertrail.models.research import (
     ProgressEvent,
     ProviderRun,
@@ -30,6 +30,7 @@ from papertrail.models.research import (
     SearchLog,
     Synthesis,
     TopicAnalysis,
+    rank_key,
 )
 from papertrail.providers.academic import AcademicProvider, build_providers
 from papertrail.providers.academic.crossref import CrossrefProvider
@@ -37,6 +38,7 @@ from papertrail.providers.academic.openalex import OpenAlexProvider
 from papertrail.providers.llm import LLMProvider, build_llm
 from papertrail.skills.dedupe import deduplicate
 from papertrail.skills.gaps import analyze_gaps
+from papertrail.skills.impact import enrich_impact
 from papertrail.skills.queries import build_queries
 from papertrail.skills.relevance import prerank, score_papers
 from papertrail.skills.search import apply_request_filters, filters_for, search_literature
@@ -153,27 +155,57 @@ class ResearchAgent:
 
         # 5. Score relevance ----------------------------------------------------------------
         pool_size = min(MAX_SCORED_CANDIDATES, max(30, request.max_results * 3))
+        if request.min_impact is not None or request.min_citations:
+            pool_size = MAX_SCORED_CANDIDATES  # a quality filter needs more to choose from
         in_window = [p for p in candidates if not p.outside_window]
         older = [p for p in candidates if p.outside_window][: FOUNDATIONAL_CANDIDATES * 2]
-        pool = prerank(in_window, request, analysis, pool_size) + older
+        reserve = pool_size // 5  # places kept for well-cited candidates
+        pool_size = min(MAX_SCORED_CANDIDATES, pool_size + reserve)
+        pool = prerank(in_window, request, analysis, pool_size, well_cited=reserve) + older
         if len(in_window) > pool_size:
             limitations.append(
-                f"{len(in_window)} candidate works matched the filters; the {pool_size} with the "
-                "strongest keyword match were assessed for relevance."
+                f"{len(in_window)} candidate works matched the filters; {pool_size} were "
+                "assessed for relevance: those with the strongest keyword match, plus up to "
+                f"{reserve} of the most cited among the rest."
             )
         progress("score", f"Scoring {len(pool)} candidate papers for relevance")
         limitations += await score_papers(llm, pool, request, analysis)
 
+        # 5b. Impact signals (citations and venue), kept apart from relevance ------------------
+        if pool:
+            progress("impact", "Looking up citation and venue signals")
+        openalex = active.get("openalex")
+        usable_openalex = (
+            openalex
+            if isinstance(openalex, OpenAlexProvider) and openalex.unavailable_reason() is None
+            else None
+        )
+        limitations += await enrich_impact(pool, usable_openalex, use_cache=request.use_cache)
+
         # 6. Select and rank ----------------------------------------------------------------
-        selected = self._select(pool, request)
+        selected, held_back = self._select(pool, request)
         for ref, paper in enumerate(selected, start=1):
             paper.ref = ref
         progress("select", f"Selected {len(selected)} papers")
+        if held_back:
+            no_data = sum(1 for p in held_back if p.impact_rank == 0)
+            limitations.append(
+                f"The impact or citation filter left out {len(held_back)} paper(s) that met the "
+                f"relevance threshold; {no_data} of them are too recent, or too little known "
+                "to OpenAlex, to have citation or venue data yet."
+            )
         if len(selected) < request.max_results:
             limitations.append(
-                f"{len(selected)} paper(s) met the relevance threshold of {request.min_relevance}; "
-                f"{request.max_results} were requested. Lower-scoring papers were left out "
+                f"{len(selected)} paper(s) met the relevance threshold of {request.min_relevance}"
+                + (" and the quality filters" if held_back else "")
+                + f"; {request.max_results} were requested. Other papers were left out "
                 "rather than padded in."
+            )
+        if selected and usable_openalex is not None:
+            limitations.append(
+                "Impact levels come from OpenAlex citation and venue data. They show how much "
+                "attention a paper and its venue have received, not whether it is correct, and "
+                "they say little about papers from the last year or two."
             )
 
         # 7. Verify citations ---------------------------------------------------------------
@@ -317,22 +349,32 @@ class ResearchAgent:
             paper.outside_window = True
         return papers
 
-    def _select(self, pool: list[Paper], request: ResearchRequest) -> list[Paper]:
+    def _select(
+        self, pool: list[Paper], request: ResearchRequest
+    ) -> tuple[list[Paper], list[Paper]]:
         """Pick the final papers.
 
         A few places are reserved for older foundational works that score well, so a
         narrow year window does not silently push them out; the rest go to the
         highest-scoring papers inside the window.
         """
-        ranked = sorted(pool, key=lambda p: (-p.score, p.title.lower()))
+        relevant = [p for p in sorted(pool, key=rank_key) if p.score >= request.min_relevance]
+        ranked = [p for p in relevant if self._passes_quality(p, request)]
+        held_back = [p for p in relevant if not self._passes_quality(p, request)]
         reserve = 0
         if request.max_results >= 3:
             reserve = min(MAX_FOUNDATIONAL, max(1, request.max_results // 5))
         threshold = max(request.min_relevance, FOUNDATIONAL_MIN_SCORE)
         older = [p for p in ranked if p.outside_window and p.score >= threshold][:reserve]
-        recent = [p for p in ranked if not p.outside_window and p.score >= request.min_relevance]
+        recent = [p for p in ranked if not p.outside_window]
         selected = recent[: request.max_results - len(older)] + older
-        return sorted(selected, key=lambda p: (-p.score, p.title.lower()))
+        return sorted(selected, key=rank_key), held_back
+
+    @staticmethod
+    def _passes_quality(paper: Paper, request: ResearchRequest) -> bool:
+        if request.min_impact is not None and paper.impact_rank < IMPACT_RANK[request.min_impact]:
+            return False
+        return not (request.min_citations and (paper.citation_count or 0) < request.min_citations)
 
     async def _synthesize(
         self,

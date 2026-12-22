@@ -13,6 +13,7 @@ from papertrail.models.paper import EvidenceLevel, Paper
 from papertrail.models.research import CitedPoint, ResearchReport
 from papertrail.skills.export import format_authors, format_reference
 from papertrail.skills.gaps import GAP_CAVEAT
+from papertrail.skills.impact import IMPACT_LABELS
 
 _BASIS_LABEL = {
     "reported": "reported by authors",
@@ -43,6 +44,26 @@ def _points(points: list[CitedPoint], show_basis: bool = True) -> list[str]:
     return lines
 
 
+def impact_fields(paper: Paper) -> list[str]:
+    """Impact level, what it rests on, and the underlying numbers."""
+    impact = paper.impact
+    if impact is None:
+        return []
+    fields = [f"**Impact:** {IMPACT_LABELS[impact.level]}. {_md(impact.basis)}"]
+    numbers = []
+    if impact.citation_percentile is not None:
+        numbers.append(f"citation percentile {impact.citation_percentile:.0f}")
+    if impact.fwci is not None:
+        numbers.append(f"field-weighted citation impact {impact.fwci:.2f} (1.0 is average)")
+    if impact.venue_citedness is not None and impact.venue_type != "repository":
+        numbers.append(f"venue citation rate {impact.venue_citedness:.1f}")
+    if impact.venue_core_listed:
+        numbers.append("venue on the CWTS core list")
+    if numbers:
+        fields.append(f"**Impact data ({impact.source}):** {'; '.join(numbers)}")
+    return fields
+
+
 def paper_section(paper: Paper, heading: str = "###") -> list[str]:
     rel = paper.relevance
     lines = [f"{heading} [{paper.ref}] {_md(paper.title)}", ""]
@@ -70,6 +91,7 @@ def paper_section(paper: Paper, heading: str = "###") -> list[str]:
         ]
         if rel.matched_concepts:
             fields.append(f"**Relevant concepts:** {_md(', '.join(rel.matched_concepts))}")
+    fields += impact_fields(paper)
     if paper.analysis:
         fields.append(f"**Summary:** {_md(paper.analysis.summary)}")
         if paper.analysis.key_findings:
@@ -121,9 +143,10 @@ def render_markdown(report: ResearchReport) -> str:
         f"- **LLM:** {log.llm_provider or 'none'}"
         + (f" / {log.llm_model}" if log.llm_model else ""),
         "",
-        "> Relevance scores are explainable estimates, not measures of research quality. "
-        "Summaries are based on abstracts only; PaperTrail has not read the full papers. "
-        "Check the original publications before citing.",
+        "> Relevance scores are explainable estimates of how well a paper matches the question. "
+        "Impact levels are a separate indicator built from citation and venue data; neither "
+        "says whether a paper is correct. Summaries are based on abstracts only; PaperTrail "
+        "has not read the full papers. Check the original publications before citing.",
         "",
     ]
 
@@ -137,13 +160,31 @@ def render_markdown(report: ResearchReport) -> str:
 
     lines += ["## Most relevant publications", ""]
     if report.papers:
-        lines += ["| # | Relevance | Year | Title | Verification |", "|---|---:|---|---|---|"]
+        lines += [
+            "| # | Relevance | Impact | Year | Title | Verification |",
+            "|---|---:|---|---|---|---|",
+        ]
         for paper in report.top_papers(10):
             lines.append(
-                f"| [{paper.ref}] | {paper.score}/100 | {paper.year or 'n/a'} | "
-                f"{_md(paper.title)} | {paper.verification.status.value} |"
+                f"| [{paper.ref}] | {paper.score}/100 | {IMPACT_LABELS[paper.impact_level]} | "
+                f"{paper.year or 'n/a'} | {_md(paper.title)} | {paper.verification.status.value} |"
             )
         lines.append("")
+        best = report.best_bets()
+        if best:
+            lines += [
+                "### Where to start",
+                "",
+                "Papers that are both a strong match for the question and well regarded "
+                "(relevance of 75 or more, with high or exceptional impact):",
+                "",
+            ]
+            lines += [
+                f"- [{p.ref}] {_md(p.title)} ({p.year or 'n/a'}): "
+                f"{_md(p.impact.basis if p.impact else '')}"
+                for p in best
+            ]
+            lines.append("")
     else:
         lines += ["No publications met the search filters and relevance threshold.", ""]
 

@@ -16,6 +16,7 @@ It is built to be trusted rather than impressive: every paper comes from a real 
 - [Using the web interface](#using-the-web-interface)
 - [Using the command line](#using-the-command-line)
 - [How relevance scores work](#how-relevance-scores-work)
+- [Impact signals: finding the well-regarded papers](#impact-signals-finding-the-well-regarded-papers)
 - [How PaperTrail avoids making things up](#how-papertrail-avoids-making-things-up)
 - [Academic sources](#academic-sources)
 - [LLM providers](#llm-providers)
@@ -36,10 +37,11 @@ It is built to be trusted rather than impressive: every paper comes from a real 
 3. **Searches official academic APIs** in parallel: OpenAlex, Crossref, arXiv and Europe PMC (which includes PubMed), plus Semantic Scholar if you provide a key.
 4. **Merges duplicates**, including a preprint and its published version, and keeps both records.
 5. **Scores relevance from 0 to 100** against your topic and question, with a four-part breakdown and a written reason for each paper.
-6. **Verifies citations.** DOIs are looked up in Crossref or DataCite and the title, year and authors are compared with the registry record. Retractions are flagged.
-7. **Summarises each abstract**: what was studied, key findings, method and stated limitations.
-8. **Writes a literature overview**: executive summary, themes, year-by-year evolution, methods, agreements and disagreements, limitations, possible research gaps and a reading order. Every statement cites papers from the list and is marked as reported, synthesized or inferred.
-9. **Exports** the session as Markdown, CSV, JSON and BibTeX, and saves it locally so you can reopen it.
+6. **Adds impact signals**: how well cited each paper and its venue are, shown beside the relevance score and never mixed into it, plus a short "Where to start" list of papers that are both a strong match and well regarded.
+7. **Verifies citations.** DOIs are looked up in Crossref or DataCite and the title, year and authors are compared with the registry record. Retractions are flagged.
+8. **Summarises each abstract**: what was studied, key findings, method and stated limitations.
+9. **Writes a literature overview**: executive summary, themes, year-by-year evolution, methods, agreements and disagreements, limitations, possible research gaps and a reading order. Every statement cites papers from the list and is marked as reported, synthesized or inferred.
+10. **Exports** the session as Markdown, CSV, JSON and BibTeX, and saves it locally so you can reopen it.
 
 Results are grouped by publication year, newest first, and ranked by relevance within each year. A separate view lists the most relevant papers overall.
 
@@ -97,16 +99,16 @@ papertrail serve            # http://127.0.0.1:8765
 papertrail serve --port 9000
 ```
 
-The page asks for your topic, an optional specific question, how far back to look and how many papers you want. Under **More filters** you can set exact years, a minimum relevance score, publication types, sources, preprint handling and open access only.
+The page asks for your topic, an optional specific question, how far back to look and how many papers you want. Under **More filters** you can set exact years, a minimum relevance score, a minimum impact level or citation count, publication types, sources, preprint handling and open access only.
 
 While a session runs you see real progress from each stage (searching, scoring, verifying, and so on). When it finishes, four tabs show:
 
-- **Most relevant**: every paper ranked overall, sortable by relevance, year or citation count.
+- **Most relevant**: a short "Where to start" list, then every paper ranked overall, sortable by relevance, impact, year or citation count.
 - **By year**: papers grouped by year, newest first.
 - **Synthesis**: the literature overview, with bracketed citations that jump to the paper.
 - **Search record**: the queries used, what each source returned, and the limitations of this particular search.
 
-Each paper card shows the score, a reason for the match, verification status, how much text was available, and links to the DOI, the publisher page and an open-access copy when one exists. Sessions are saved on your machine and listed at the bottom of the page.
+Each paper card shows the score, a reason for the match, its impact level, verification status, how much text was available, and links to the DOI, the publisher page and an open-access copy when one exists. Sessions are saved on your machine and listed at the bottom of the page.
 
 The server listens on your own computer only (`127.0.0.1`) and has no login. Do not expose it to a network.
 
@@ -140,6 +142,8 @@ Useful options for `research`:
 | `--types a,b` | Limit to publication types such as `journal-article,preprint`. |
 | `--exclude-preprints`, `--preprints-only` | Preprint handling. |
 | `--open-access` | Only papers with an open-access copy. |
+| `--min-impact LEVEL` | Keep only papers of at least `moderate`, `high` or `exceptional` impact. |
+| `--min-citations N` | Keep only papers cited at least N times. |
 | `--no-foundational` | Do not add older, highly cited works from before the year range. |
 | `--no-cache` | Ignore cached API and LLM responses. |
 | `-y`, `--yes` | Never prompt; use defaults for anything not given. |
@@ -167,9 +171,42 @@ Every paper is scored against your topic and question on a fixed rubric:
 
 The LLM proposes the four sub-scores and a reason. PaperTrail's own code clamps each sub-score to its maximum, adds them up and assigns the band, so the total is always consistent with the breakdown. Each score also records what it was based on (title only, or title and abstract) and a confidence level.
 
-The score measures **relevance to your question**. It is not a judgement of quality, and it does not use citation counts or journal prestige.
+The score measures **relevance to your question**. It is not a judgement of quality, and it does not use citation counts or journal prestige. Those are reported separately as [impact signals](#impact-signals-finding-the-well-regarded-papers).
 
 In search-only mode, or when an LLM call fails, the score is a keyword-overlap estimate. It is labelled `lexical-heuristic`, marked low confidence and capped at 75, because shared words alone cannot show that a paper is highly relevant.
+
+## Impact signals: finding the well-regarded papers
+
+Relevance tells you whether a paper is about your question. It does not tell you whether the field takes the paper seriously. For that, PaperTrail attaches a separate **impact level** to every paper, built from two kinds of data that OpenAlex publishes:
+
+- **How the paper is cited**, compared with other papers of the same field, type and year (citation percentile and field-weighted citation impact).
+- **How the venue is cited**: an impact-factor-style rate (average citations per paper over two years), and whether the venue is on the CWTS core list of international scientific sources.
+
+| Level | What it takes |
+|---|---|
+| Exceptional | In the top 1% most cited for its field and year, with at least 10 citations |
+| High | In the top 10% with at least 5 citations; or at least 50 citations where no percentile exists (preprints); or a venue averaging 7 or more citations per paper |
+| Moderate | Cited above the median with at least 3 citations; or at least 10 citations where no percentile exists; or a venue averaging 2.5 or more, or on the CWTS core list |
+| Limited impact so far | An older paper with few citations, or a venue with a low citation rate |
+| Too early to tell | Published this year or last, with no citation or venue signal yet |
+| No impact data | OpenAlex has no record to go on |
+
+A paper gets the higher of its citation level and its venue level. Repositories such as arXiv are never counted as a venue, so a preprint is judged on its own citations. The level and the sentence explaining it are produced by fixed rules in code (`skills/impact.py`); no LLM is involved, and the underlying numbers are shown with every paper.
+
+How to use it:
+
+- **"Where to start"** lists up to five papers with relevance of 75 or more and high or exceptional impact.
+- **Sort by impact** in the web page, or read the impact column in the Markdown and CSV exports.
+- **Filter** with `--min-impact high` or `--min-citations 20` (also under *More filters*). Combine with `--exclude-preprints` for published work only.
+- Impact only breaks ties in the ranking. Two papers with the same relevance score are ordered by impact; a more relevant paper always comes first.
+- When there are more candidates than can be assessed, a fifth of the assessment places go to the most cited of them, so a well-known paper is not skipped just because its title uses different words. The relevance score it then gets is unaffected by its citations.
+
+What it cannot do:
+
+- **It is not a measure of correctness.** Heavily cited papers can be wrong, and retracted papers are often well cited.
+- **It lags.** With the default two-year window most papers are too new to have citations, so the venue does most of the work and many preprints read "too early to tell". An impact filter will remove those, including good ones.
+- **Venue rates are rough.** They differ between fields, and OpenAlex's venue records are imperfect, especially for conference proceedings.
+- **It depends on OpenAlex.** If OpenAlex is not among the sources, or its allowance is used up, impact is shown as unavailable rather than guessed.
 
 ## How PaperTrail avoids making things up
 
@@ -198,6 +235,8 @@ PaperTrail uses official public APIs only. It does not scrape websites or work a
 
 Semantic Scholar is skipped unless `SEMANTIC_SCHOLAR_API_KEY` is set, because keyless requests were consistently rate limited during development.
 
+**Running with no source keys at all.** Only an LLM key is needed for the full experience; OpenAlex, Crossref, arXiv and Europe PMC all work without one. The one thing to know is that keyless OpenAlex requests draw on a small daily allowance shared by everyone on the same network address: enough for roughly a dozen new searches a day (repeats within 24 hours come from the local cache and cost nothing). When it runs out, PaperTrail keeps going with the other three sources, says so in the report, and shows impact as unavailable. A free OpenAlex key (`OPENALEX_API_KEY`) raises the allowance about tenfold.
+
 PaperTrail spaces its requests to respect each service's published limits (for example one request every three seconds for arXiv), retries a bounded number of times, and caches responses locally for 24 hours.
 
 ## LLM providers
@@ -218,7 +257,7 @@ A 12-paper session makes roughly 10 to 12 LLM calls and takes about a minute and
 | Format | Contents |
 |---|---|
 | Markdown | The full report: overview, ranked list, papers by year, synthesis, references, search record and limitations. |
-| CSV | One row per paper with scores, verification and links; safe to open in a spreadsheet. |
+| CSV | One row per paper with relevance scores, impact signals, verification and links; safe to open in a spreadsheet. |
 | JSON | The complete session, including every field PaperTrail stored. |
 | BibTeX | One entry per paper, built from retrieved metadata only. |
 
@@ -235,7 +274,7 @@ flowchart TD
     subgraph Agent[Research agent]
         direction TB
         S1[Topic understanding] --> S2[Query generation] --> S3[Literature search]
-        S3 --> S4[Duplicate detection] --> S5[Relevance scoring] --> S6[Citation verification]
+        S3 --> S4[Duplicate detection] --> S5[Relevance scoring] --> S5b[Impact signals] --> S6[Citation verification]
         S6 --> S7[Summarization] --> S8[Synthesis and gap analysis] --> S9[Report and export]
     end
 
@@ -249,8 +288,8 @@ flowchart TD
 ```
 src/papertrail/
   agent/      the orchestrating research agent
-  skills/     topic, queries, search, dedupe, relevance, verify, summarize,
-              synthesis, gaps, report, export
+  skills/     topic, queries, search, dedupe, relevance, impact, verify,
+              summarize, synthesis, gaps, report, export
   providers/  academic/ (one module per source) and llm/ (OpenAI, Anthropic)
   core/       configuration, HTTP client, cache, session store, text safety, allowlist
   models/     typed data models (papers, requests, reports)
@@ -270,7 +309,7 @@ pip install -e ".[mcp]"
 papertrail mcp          # stdio transport
 ```
 
-It offers two read-only tools: `search_papers` (search and de-duplicate, no LLM) and `research_topic` (a full session, returned as a Markdown report). PaperTrail itself does not connect to any external MCP server.
+It offers two read-only tools: `search_papers` (search and de-duplicate, no LLM) and `research_topic` (a full session, returned as a Markdown report; accepts an optional `min_impact`). PaperTrail itself does not connect to any external MCP server.
 
 ## Development and testing
 
@@ -306,6 +345,7 @@ See [`SECURITY.md`](SECURITY.md) for the threat model and how to report a vulner
 - **Verification confirms that a record exists and matches**, not that the paper's findings are correct.
 - **Research gaps are hypotheses** drawn from a small sample.
 - **Citation counts** come from one source per paper and differ between sources.
+- **Impact levels** rest on citation and venue data, which lag behind publication and say nothing about correctness.
 - **Older background works** are found through OpenAlex only, by citation count.
 - **Semantic Scholar** has not been tested against the live service yet.
 - **One session at a time** in the web interface.

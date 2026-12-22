@@ -125,6 +125,10 @@ def merge_group(group: list[Paper]) -> Paper:
             merged.is_open_access = other.is_open_access
         if other.is_retracted:
             merged.is_retracted = True
+        # Impact data describes one version of a work. Reuse it only from a record of
+        # the same version; otherwise it is looked up again for the merged paper's DOI.
+        if merged.impact is None and other.impact is not None and other.doi == merged.doi:
+            merged.impact = other.impact.model_copy()
         if (
             merged.peer_review_status is PeerReviewStatus.UNKNOWN
             and other.peer_review_status is PeerReviewStatus.PUBLISHED_VENUE

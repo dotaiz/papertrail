@@ -13,6 +13,7 @@ from typing import Any
 from papertrail.agent.research_agent import ResearchAgent
 from papertrail.core.config import Settings
 from papertrail.core.store import SessionStore
+from papertrail.models.paper import ImpactLevel
 from papertrail.models.research import MAX_RESULTS_HARD_CAP, ResearchRequest, TopicAnalysis
 from papertrail.skills.dedupe import deduplicate
 from papertrail.skills.relevance import prerank
@@ -68,6 +69,7 @@ async def research_topic_tool(
     question: str | None = None,
     years_back: int = 2,
     max_results: int = 10,
+    min_impact: str | None = None,
 ) -> str:
     """Run a full research session and return the Markdown report."""
     request = ResearchRequest(
@@ -75,6 +77,7 @@ async def research_topic_tool(
         question=question,
         years_back=years_back,
         max_results=max(1, min(max_results, MAX_RESULTS_HARD_CAP)),
+        min_impact=ImpactLevel(min_impact) if min_impact else None,
     )
     return render_markdown(await agent.run(request))
 
@@ -105,14 +108,22 @@ def build_server(settings: Settings) -> Any:
 
     @server.tool(annotations=read_only)
     async def research_topic(
-        topic: str, question: str | None = None, years_back: int = 2, max_results: int = 10
+        topic: str,
+        question: str | None = None,
+        years_back: int = 2,
+        max_results: int = 10,
+        min_impact: str | None = None,
     ) -> str:
         """Run a full PaperTrail research session and return a cited Markdown report.
 
-        Searches, de-duplicates, scores relevance, verifies DOIs, summarises abstracts
-        and synthesises the literature. Takes a minute or more. At most 50 results.
+        Searches, de-duplicates, scores relevance, adds citation and venue impact signals,
+        verifies DOIs, summarises abstracts and synthesises the literature. Takes a minute
+        or more. At most 50 results. Set min_impact to "moderate", "high" or "exceptional"
+        to keep only well-regarded papers (this removes most very recent work).
         """
-        return await research_topic_tool(agent, topic, question, years_back, max_results)
+        return await research_topic_tool(
+            agent, topic, question, years_back, max_results, min_impact
+        )
 
     return server
 

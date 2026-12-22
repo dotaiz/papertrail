@@ -8,12 +8,19 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from papertrail.models.paper import Paper, PublicationType
+from papertrail.models.paper import (
+    IMPACT_RANK,
+    ImpactLevel,
+    Paper,
+    PublicationType,
+    VerificationStatus,
+)
 
 # Hard product limits. The result cap is enforced here, in the core model, so no
 # interface (CLI, web, MCP) can exceed it.
 MAX_RESULTS_HARD_CAP = 50
 DEFAULT_YEARS_BACK = 2
+BEST_BET_MIN_RELEVANCE = 75
 MAX_YEARS_BACK = 100
 EARLIEST_YEAR = 1900
 
@@ -46,6 +53,10 @@ class ResearchRequest(BaseModel):
     sources: list[str] = Field(default_factory=list)
     peer_review: PeerReviewFilter = PeerReviewFilter.ANY
     open_access_only: bool = False
+    # Optional quality filters. They rest on citation and venue data, so recent
+    # papers and preprints, which have little of either yet, are the first to go.
+    min_impact: ImpactLevel | None = None
+    min_citations: int | None = Field(default=None, ge=0, le=1_000_000)
     include_foundational: bool = True
     use_cache: bool = True
 
@@ -62,6 +73,8 @@ class ResearchRequest(BaseModel):
         if self.year_from > self.year_to:
             raise ValueError("year_from must not be after year_to")
         self.sources = [s.strip().lower() for s in self.sources if s.strip()]
+        if self.min_impact in (ImpactLevel.TOO_EARLY, ImpactLevel.UNKNOWN, ImpactLevel.LOW):
+            raise ValueError("min_impact must be 'moderate', 'high' or 'exceptional'")
         return self
 
     @property
@@ -177,19 +190,38 @@ class ResearchReport(BaseModel):
         for paper in self.papers:
             groups.setdefault(paper.year, []).append(paper)
         ordered_years = sorted(groups, key=lambda y: (y is not None, y or 0), reverse=True)
-        return [
-            (year, sorted(groups[year], key=lambda p: (-p.score, p.title.lower())))
-            for year in ordered_years
-        ]
+        return [(year, sorted(groups[year], key=rank_key)) for year in ordered_years]
 
     def top_papers(self, n: int = 10) -> list[Paper]:
-        return sorted(self.papers, key=lambda p: (-p.score, p.title.lower()))[:n]
+        return sorted(self.papers, key=rank_key)[:n]
+
+    def best_bets(self, n: int = 5) -> list[Paper]:
+        """Papers that are both a strong match and well regarded: a place to start reading.
+
+        Needs a relevance score of at least 75 and an impact level of high or
+        exceptional. Retracted papers and papers whose record conflicts with the
+        registry are left out.
+        """
+        picks = [
+            p
+            for p in self.papers
+            if p.score >= BEST_BET_MIN_RELEVANCE
+            and p.impact_rank >= IMPACT_RANK[ImpactLevel.HIGH]
+            and not p.is_retracted
+            and p.verification.status is not VerificationStatus.CONFLICT
+        ]
+        return sorted(picks, key=lambda p: (-p.impact_rank, -p.score, p.title.lower()))[:n]
 
     def paper_by_ref(self, ref: int) -> Paper | None:
         for paper in self.papers:
             if paper.ref == ref:
                 return paper
         return None
+
+
+def rank_key(paper: Paper) -> tuple[int, int, str]:
+    """Order by relevance; impact only breaks ties between equal relevance scores."""
+    return (-paper.score, -paper.impact_rank, paper.title.lower())
 
 
 class ProgressEvent(BaseModel):

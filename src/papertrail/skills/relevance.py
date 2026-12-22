@@ -135,6 +135,7 @@ def make_score(
 
 # Sub-score ceilings for the keyword estimate (topic, question, method/domain, scope).
 # They total 75: word overlap can suggest relevance but never establish the top band.
+WELL_CITED_MIN_CITATIONS = 10
 LEXICAL_CAPS = (30, 22, 15, 8)
 
 
@@ -186,9 +187,19 @@ def lexical_score(
 
 
 def prerank(
-    papers: list[Paper], request: ResearchRequest, analysis: TopicAnalysis, limit: int
+    papers: list[Paper],
+    request: ResearchRequest,
+    analysis: TopicAnalysis,
+    limit: int,
+    well_cited: int = 0,
 ) -> list[Paper]:
-    """Cheaply choose which candidates are worth an LLM assessment."""
+    """Cheaply choose which candidates are worth an LLM assessment.
+
+    Most places go to the strongest keyword matches. Up to ``well_cited`` of them are
+    kept for the most cited of the remaining candidates, so that a well-known paper whose
+    title happens to use different words is still assessed. This only decides who gets
+    assessed: the relevance score itself never looks at citations.
+    """
 
     def priority(paper: Paper) -> float:
         score = float(lexical_score(paper, request, analysis).total)
@@ -196,7 +207,20 @@ def prerank(
         score += 6.0 if paper.abstract else 0.0  # can actually be assessed
         return score
 
-    return sorted(papers, key=priority, reverse=True)[:limit]
+    ranked = sorted(papers, key=priority, reverse=True)
+    if len(ranked) <= limit:
+        return ranked
+    chosen = ranked[: max(limit - well_cited, 0)]
+    rest = ranked[len(chosen) :]
+    cited = sorted(
+        (p for p in rest if p.abstract and (p.citation_count or 0) >= WELL_CITED_MIN_CITATIONS),
+        key=lambda p: p.citation_count or 0,
+        reverse=True,  # the sort is stable, so equal counts keep their keyword order
+    )[: limit - len(chosen)]
+    chosen += cited
+    taken = {id(p) for p in chosen}
+    chosen += [p for p in rest if id(p) not in taken][: limit - len(chosen)]
+    return chosen
 
 
 # --- LLM rubric scoring -----------------------------------------------------------------

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable, Mapping
 
 from papertrail.core.errors import PaperTrailError, ProviderError
@@ -91,12 +92,23 @@ async def search_literature(
     return papers, [run for _, run in results]
 
 
+# Titles of notices about another paper ("Correction to: ...", "Erratum: ...").
+# A colon or "to" is required, so "Correction of motion artefacts in MRI" is kept.
+NOTICE_TITLE = re.compile(
+    r"^\W*(author correction|publisher correction|correction|corrigendum|erratum|"
+    r"retraction note|retraction notice|expression of concern|addendum)\s*(:|to\b|for\b)",
+    re.IGNORECASE,
+)
+
+
 def apply_request_filters(papers: list[Paper], request: ResearchRequest) -> list[Paper]:
     """Apply the filters providers cannot all apply server-side."""
     year_from, year_to = request.window
     wanted_types = set(request.publication_types)
     kept = []
     for paper in papers:
+        if NOTICE_TITLE.match(paper.title):
+            continue  # a correction or retraction notice, not a research work
         if (
             paper.year is not None
             and not paper.outside_window

@@ -103,6 +103,49 @@ class PaperAnalysis(BaseModel):
     grounding_warnings: list[str] = Field(default_factory=list)
 
 
+class ImpactLevel(StrEnum):
+    """How much standing a paper has, judged only from citation and venue data."""
+
+    EXCEPTIONAL = "exceptional"
+    HIGH = "high"
+    MODERATE = "moderate"
+    LOW = "low"
+    TOO_EARLY = "too-early"
+    UNKNOWN = "unknown"
+
+
+# Order used for sorting and for the minimum-impact filter. "Too early" and
+# "unknown" mean there is no evidence either way, so they sit below "low".
+IMPACT_RANK: dict[ImpactLevel, int] = {
+    ImpactLevel.EXCEPTIONAL: 4,
+    ImpactLevel.HIGH: 3,
+    ImpactLevel.MODERATE: 2,
+    ImpactLevel.LOW: 1,
+    ImpactLevel.TOO_EARLY: 0,
+    ImpactLevel.UNKNOWN: 0,
+}
+
+
+class ImpactSignals(BaseModel):
+    """Citation and venue indicators, kept apart from the relevance score.
+
+    The numbers are copied from OpenAlex. ``level`` and ``basis`` are worked out
+    in code from those numbers (see ``skills/impact.py``); no LLM is involved.
+    """
+
+    level: ImpactLevel = ImpactLevel.UNKNOWN
+    basis: str = ""  # one sentence saying what the level rests on
+    citation_percentile: float | None = None  # 0-100 within the same field, type and year
+    fwci: float | None = None  # field-weighted citation impact; 1.0 is the world average
+    top_1_percent: bool | None = None
+    top_10_percent: bool | None = None
+    venue_id: str | None = None  # OpenAlex source ID
+    venue_type: str | None = None  # journal, conference, repository, ...
+    venue_citedness: float | None = None  # citations per paper over two years
+    venue_core_listed: bool | None = None  # on the CWTS core source list
+    source: str = "OpenAlex"
+
+
 class Paper(BaseModel):
     key: str  # stable identity, e.g. "doi:10.1000/xyz" or "arxiv:2401.00001"
     ref: int | None = None  # citation number within a report, assigned after ranking
@@ -130,11 +173,20 @@ class Paper(BaseModel):
     evidence_level: EvidenceLevel = EvidenceLevel.METADATA_ONLY
     verification: Verification = Field(default_factory=Verification)
     relevance: RelevanceScore | None = None
+    impact: ImpactSignals | None = None
     analysis: PaperAnalysis | None = None
 
     @property
     def score(self) -> int:
         return self.relevance.total if self.relevance else 0
+
+    @property
+    def impact_level(self) -> ImpactLevel:
+        return self.impact.level if self.impact else ImpactLevel.UNKNOWN
+
+    @property
+    def impact_rank(self) -> int:
+        return IMPACT_RANK[self.impact_level]
 
     @property
     def first_author_surname(self) -> str | None:

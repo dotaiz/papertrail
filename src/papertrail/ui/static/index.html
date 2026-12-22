@@ -69,7 +69,21 @@
                 <option value="preprints-only">Preprints only</option>
               </select>
             </div>
+            <div>
+              <label for="min-impact">Minimum impact <span class="optional">(citations and venue)</span></label>
+              <select id="min-impact" name="min_impact" aria-describedby="impact-hint">
+                <option value="">Any</option>
+                <option value="moderate">Moderate or better</option>
+                <option value="high">High or better</option>
+                <option value="exceptional">Exceptional only</option>
+              </select>
+            </div>
+            <div>
+              <label for="min-citations">Minimum citations <span class="optional">(optional)</span></label>
+              <input id="min-citations" name="min_citations" type="number" min="0" step="1" aria-describedby="impact-hint">
+            </div>
           </div>
+          <p id="impact-hint" class="hint">Impact filters rest on citation and venue data, so they remove most papers from the last year and most preprints.</p>
           <fieldset>
             <legend>Publication types <span class="optional">(none ticked = all)</span></legend>
             <div id="type-options" class="checks"></div>
@@ -110,7 +124,8 @@
             <a id="export-json" class="button" download>JSON</a>
           </div>
         </div>
-        <p class="notice">Relevance scores are explainable estimates, not measures of research quality.
+        <p class="notice">Relevance shows how well a paper matches your question. Impact is a separate
+          indicator from citation and venue data. Neither says whether a paper is correct.
           Summaries are written from abstracts only; PaperTrail has not read the full papers.</p>
 
         <div class="tabs" role="tablist" aria-label="Result views">
@@ -122,10 +137,12 @@
       </div>
 
       <div id="panel-top" role="tabpanel" aria-labelledby="tab-top" tabindex="0">
+        <div id="best-bets" class="card" hidden></div>
         <div class="toolbar">
           <label for="sort">Sort by</label>
           <select id="sort">
             <option value="relevance">Relevance</option>
+            <option value="impact">Impact</option>
             <option value="newest">Newest first</option>
             <option value="citations">Citation count</option>
           </select>

@@ -61,3 +61,17 @@ Anthropic's current models can decline a request with a `refusal` stop reason. P
 ## 15. General web search is not included
 
 The original brief allowed optional web search. It was left out of this version: academic APIs already return structured, citable records, and mixing in unvetted web pages would weaken the "trusted sources only" guarantee. It is listed on the roadmap as a clearly separated, optional feature.
+
+## 16. Impact is a second indicator, never part of the relevance score
+
+Researchers asked for "good" papers, not only on-topic ones. Folding citations into the 0 to 100 score would have broken its meaning (a famous off-topic paper would outrank an obscure on-topic one) and made the breakdown unexplainable. Impact is therefore a separate level with its own stated basis, used for a filter, a sort order, a "Where to start" list and to break ties between equally relevant papers.
+
+The rules are fixed in code and no LLM is involved, so the same data always gives the same level. They combine two things because each fails where the other works: a paper's own citations are the better evidence but take years to arrive, while the venue's citation rate is available on the day of publication but says little about the individual paper. Thresholds were set by looking at real result sets (for example ACL, ICSE and JMIR venues land in "high", Scientific Reports in "moderate", unindexed journals in "low") and are documented in the README. Membership of the CWTS core list acts as a floor of "moderate", because venue citation rates in OpenAlex are occasionally wrong for well-established journals.
+
+Impact has one further, indirect effect. Only some candidates can be given an LLM relevance assessment, and choosing them by keyword match alone was found to leave out a directly relevant benchmark paper with over a thousand citations. A fifth of the assessment places are therefore kept for the most cited of the remaining candidates (at least 10 citations, with an abstract). This changes which papers are assessed, never the score they receive.
+
+"Too early to tell" and "no data" are kept distinct from "low": absence of evidence is not evidence of low standing. A minimum-impact filter does remove them, and the report says how many papers went for that reason.
+
+## 17. Correction and retraction notices are dropped by title
+
+Notices such as "Correction: ..." or "Erratum to ..." share most of their title with the paper they refer to, so they score as highly relevant. Providers do not label them consistently, so PaperTrail removes records whose title begins with a notice word followed by a colon or "to". Titles such as "Correction of motion artefacts in MRI" are unaffected.

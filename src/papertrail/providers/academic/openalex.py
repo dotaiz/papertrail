@@ -13,6 +13,7 @@ from papertrail.core.text import clean_text, normalize_doi
 from papertrail.models.paper import (
     Author,
     EvidenceLevel,
+    ImpactSignals,
     Paper,
     PaperVersion,
     PeerReviewStatus,
@@ -28,8 +29,11 @@ from papertrail.providers.academic.base import (
 API_URL = "https://api.openalex.org/works"
 SELECT = (
     "id,doi,title,publication_year,publication_date,type,cited_by_count,is_retracted,language,"
-    "primary_location,open_access,best_oa_location,ids,abstract_inverted_index,authorships"
+    "primary_location,open_access,best_oa_location,ids,abstract_inverted_index,authorships,"
+    "fwci,citation_normalized_percentile"
 )
+SOURCES_URL = "https://api.openalex.org/sources"
+IMPACT_SELECT = "id,doi,cited_by_count,fwci,citation_normalized_percentile,primary_location"
 MAX_ABSTRACT_WORDS = 1200
 
 _TYPE_MAP = {
@@ -69,6 +73,31 @@ def abstract_from_inverted_index(index: object) -> str | None:
         return None
     positions.sort()
     return clean_text(" ".join(word for _, word in positions[:MAX_ABSTRACT_WORDS]))
+
+
+def _number(value: object) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def impact_from_work(work: dict[str, Any]) -> ImpactSignals:
+    """Citation and venue indicators exactly as OpenAlex reports them (no level yet)."""
+    percentile = work.get("citation_normalized_percentile")
+    percentile = percentile if isinstance(percentile, dict) else {}
+    location = work.get("primary_location")
+    source = (location.get("source") if isinstance(location, dict) else None) or {}
+    source = source if isinstance(source, dict) else {}
+    share = _number(percentile.get("value"))
+    top_1, top_10 = percentile.get("is_in_top_1_percent"), percentile.get("is_in_top_10_percent")
+    core = source.get("is_core")
+    return ImpactSignals(
+        citation_percentile=round(share * 100, 1) if share is not None else None,
+        fwci=_number(work.get("fwci")),
+        top_1_percent=top_1 if isinstance(top_1, bool) else None,
+        top_10_percent=top_10 if isinstance(top_10, bool) else None,
+        venue_id=str(source.get("id") or "").rsplit("/", 1)[-1] or None,
+        venue_type=source.get("type") if isinstance(source.get("type"), str) else None,
+        venue_core_listed=core if isinstance(core, bool) else None,
+    )
 
 
 def parse_work(work: dict[str, Any]) -> Paper | None:
@@ -162,6 +191,7 @@ def parse_work(work: dict[str, Any]) -> Paper | None:
         if work.get("is_retracted") is not None
         else None,
         evidence_level=EvidenceLevel.ABSTRACT if abstract else EvidenceLevel.METADATA_ONLY,
+        impact=impact_from_work(work),
     )
     paper.versions = [
         PaperVersion(
@@ -225,6 +255,59 @@ class OpenAlexProvider(AcademicProvider):
             "select": SELECT,
         }
         return await self._request(params, use_cache)
+
+    async def lookup_impact(
+        self, dois: list[str], *, use_cache: bool = True
+    ) -> dict[str, tuple[ImpactSignals, int | None]]:
+        """Impact signals and citation counts for up to 100 DOIs. Keyed by bare lower-case DOI."""
+        if not dois:
+            return {}
+        params: dict[str, str | int] = {
+            "filter": "doi:" + "|".join(dois),
+            "per_page": 100,
+            "select": IMPACT_SELECT,
+        }
+        found: dict[str, tuple[ImpactSignals, int | None]] = {}
+        for work in await self._results(API_URL, params, use_cache):
+            doi = normalize_doi(work.get("doi"))
+            if doi:
+                count = work.get("cited_by_count")
+                found[doi.lower()] = (
+                    impact_from_work(work),
+                    count if isinstance(count, int) else None,
+                )
+        return found
+
+    async def lookup_venue_citedness(
+        self, source_ids: list[str], *, use_cache: bool = True
+    ) -> dict[str, float]:
+        """Two-year mean citedness (an impact-factor-style rate) for up to 100 venues."""
+        if not source_ids:
+            return {}
+        params: dict[str, str | int] = {
+            "filter": "openalex:" + "|".join(source_ids),
+            "per_page": 100,
+            "select": "id,summary_stats",
+        }
+        rates: dict[str, float] = {}
+        for source in await self._results(SOURCES_URL, params, use_cache):
+            stats = source.get("summary_stats")
+            rate = _number(stats.get("2yr_mean_citedness")) if isinstance(stats, dict) else None
+            source_id = str(source.get("id") or "").rsplit("/", 1)[-1]
+            if source_id and rate is not None:
+                rates[source_id] = rate
+        return rates
+
+    async def _results(
+        self, url: str, params: dict[str, str | int], use_cache: bool
+    ) -> list[dict[str, Any]]:
+        _, data = await self.http.get_json(
+            self.name, url, params, self._headers(), use_cache=use_cache
+        )
+        results = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(results, list):
+            raise ProviderError(self.name, "malformed", "response has no 'results' list")
+        return [item for item in results if isinstance(item, dict)]
 
     async def _request(self, params: dict[str, str | int], use_cache: bool) -> list[Paper]:
         _, data = await self.http.get_json(

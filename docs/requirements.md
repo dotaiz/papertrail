@@ -16,6 +16,7 @@ What PaperTrail is required to do, and where each requirement is implemented. Th
 | Detect duplicates and link preprints to published versions | Done | `skills/dedupe.py` |
 | Verify citations and DOIs | Done | `skills/verify.py` |
 | Relevance score 0 to 100 with a 40/30/20/10 rubric and an explanation | Done | `skills/relevance.py` |
+| Quality indicator separate from relevance (citation and venue impact), with filter, sort and a "Where to start" list | Done | `skills/impact.py`, `ResearchReport.best_bets` |
 | Group results by year, newest first, ranked by relevance within the year; plus an overall top list | Done | `ResearchReport.papers_by_year`, `top_papers` |
 | Summarise each paper from available text | Done (abstracts) | `skills/summarize.py` |
 | Literature synthesis: summary, themes, foundational work, evolution by year, methods, emerging approaches, agreements, disagreements, limitations, gaps, future directions, reading order | Done | `skills/synthesis.py`, `skills/gaps.py` |

@@ -260,7 +260,18 @@ def openalex_work(n: int = 1, **overrides: Any) -> dict[str, Any]:
         "primary_location": {
             "landing_page_url": f"https://doi.org/10.1234/example.{n}",
             "version": "publishedVersion",
-            "source": {"display_name": "Journal of Example Studies", "type": "journal"},
+            "source": {
+                "id": "https://openalex.org/S500",
+                "display_name": "Journal of Example Studies",
+                "type": "journal",
+                "is_core": True,
+            },
+        },
+        "fwci": 2.0,
+        "citation_normalized_percentile": {
+            "value": 0.8,
+            "is_in_top_1_percent": False,
+            "is_in_top_10_percent": False,
         },
         "open_access": {"is_oa": True, "oa_url": f"https://example.org/oa/{n}.pdf"},
         "ids": {"openalex": f"https://openalex.org/W{1000 + n}"},
@@ -284,6 +295,76 @@ def openalex_work(n: int = 1, **overrides: Any) -> dict[str, Any]:
     }
     work.update(overrides)
     return work
+
+
+def openalex_impact_work(
+    doi: str,
+    *,
+    cites: int = 0,
+    percentile: float | None = None,
+    top_1: bool = False,
+    top_10: bool = False,
+    source_id: str | None = "S500",
+    source_type: str = "journal",
+    core: bool = False,
+) -> dict[str, Any]:
+    """The reduced record OpenAlex returns for a by-DOI impact lookup."""
+    source = (
+        {"id": f"https://openalex.org/{source_id}", "type": source_type, "is_core": core}
+        if source_id
+        else None
+    )
+    return {
+        "id": "https://openalex.org/W77",
+        "doi": f"https://doi.org/{doi}",
+        "cited_by_count": cites,
+        "fwci": None if percentile is None else 1.5,
+        "citation_normalized_percentile": None
+        if percentile is None
+        else {"value": percentile, "is_in_top_1_percent": top_1, "is_in_top_10_percent": top_10},
+        "primary_location": {"source": source},
+    }
+
+
+def openalex_router(
+    *,
+    search: list[dict[str, Any]],
+    foundational: list[dict[str, Any]] | None = None,
+    by_doi: dict[str, dict[str, Any]] | None = None,
+    venue_rates: dict[str, float] | None = None,
+) -> Handler:
+    """A fake api.openalex.org that answers each kind of request with its own data.
+
+    Routing looks at the path and parameters, so a by-DOI lookup can never be
+    satisfied by search results (or the reverse) by accident.
+    """
+
+    def route(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        if request.url.path == "/sources":
+            assert params["filter"].startswith("openalex:")
+            wanted = params["filter"].removeprefix("openalex:").split("|")
+            found = [
+                {
+                    "id": f"https://openalex.org/{source_id}",
+                    "summary_stats": {"2yr_mean_citedness": (venue_rates or {})[source_id]},
+                }
+                for source_id in wanted
+                if source_id in (venue_rates or {})
+            ]
+            return json_response({"results": found})
+        assert request.url.path == "/works"
+        if params.get("filter", "").startswith("doi:"):
+            wanted = params["filter"].removeprefix("doi:").split("|")
+            return json_response(
+                {"results": [(by_doi or {})[d] for d in wanted if d in (by_doi or {})]}
+            )
+        if "sort" in params:
+            return json_response({"results": foundational or []})
+        assert "search" in params
+        return json_response({"results": search})
+
+    return route
 
 
 def crossref_item(n: int = 1, **overrides: Any) -> dict[str, Any]:

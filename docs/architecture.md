@@ -33,8 +33,9 @@ Dependencies point downward only: skills do not know about the interfaces, and p
 | 3 | Search | `skills/search.py` | no | Raw `Paper` records from every usable source, plus a `ProviderRun` log per source |
 | 3b | Older background works | agent + OpenAlex | no | A few highly cited works from before the window, marked `outside_window` |
 | 4 | De-duplicate and filter | `skills/dedupe.py`, `skills/search.py` | no | One `Paper` per work, with merged identifiers, sources and versions |
-| 5 | Score relevance | `skills/relevance.py` | yes (heuristic fallback) | A `RelevanceScore` on each candidate |
-| 6 | Select | agent | no | The top papers above the minimum score, at most `max_results` |
+| 5 | Score relevance | `skills/relevance.py` | yes (heuristic fallback) | A `RelevanceScore` on each candidate. The candidates assessed are the strongest keyword matches plus a reserved fifth for the most cited of the rest |
+| 5b | Impact signals | `skills/impact.py` | no | An `ImpactSignals` on each candidate: citation percentile, venue citation rate, a level and its basis |
+| 6 | Select | agent | no | The top papers above the minimum score that pass any impact or citation filter, at most `max_results` |
 | 7 | Verify citations | `skills/verify.py` | no | A `Verification` on each selected paper |
 | 8 | Summarise | `skills/summarize.py` | yes | A `PaperAnalysis` for each paper that has an abstract |
 | 9 | Synthesise and find gaps | `skills/synthesis.py`, `skills/gaps.py` | yes | A `Synthesis` with cited, labelled statements |
@@ -51,6 +52,12 @@ Records are grouped with a union-find over shared identifiers: DOI, arXiv ID (in
 ### Relevance scoring
 
 To keep cost bounded, candidates are first ranked by a cheap keyword estimate and only the best are sent to the LLM (three times the number of papers requested, at least 30 and at most 100), in batches of ten. The model returns four sub-scores, a reason and matched concepts for each paper ID. Code clamps the sub-scores to 40/30/20/10, computes the total, assigns the band and records the evidence basis and confidence. A batch that fails, or a paper the model skipped, falls back to the keyword estimate and is labelled as such.
+
+### Impact signals
+
+Papers that OpenAlex returned in the search already carry its citation percentile, field-weighted citation impact and venue identifier. The rest of the scored pool is looked up by DOI in batches of 50 (for a preprint with no DOI, the arXiv DOI is derived and used as a lookup key only; it is never written to the paper). One further request per 50 distinct venues fetches their two-year mean citedness. `assess_impact` then turns the numbers into a level and a one-sentence basis using the fixed rules documented in the module. Lookups cost a tenth of a search in OpenAlex's allowance, and a failed lookup leaves the affected papers at "no impact data" with a note in the report.
+
+Because this runs on the whole scored pool before selection, a minimum-impact filter can fall back on lower-ranked candidates instead of simply shrinking the result; when such a filter is set the pool is enlarged to 100 candidates.
 
 ### Verification
 
@@ -101,6 +108,7 @@ The page is plain HTML, CSS and JavaScript with no framework and no build step. 
 |---|---|
 | Missing or inconsistent configuration | `ConfigError` with a message naming the variable; exit code 2 on the command line |
 | A source times out, rate-limits or returns nonsense | Recorded on that source's `ProviderRun`; the session continues with the others |
+| OpenAlex's allowance is used up | OpenAlex is dropped for the session after one refused request (a long `Retry-After` is not waited out); impact shows as unavailable and the report suggests setting `OPENALEX_API_KEY` |
 | Every source fails, or nothing is found | An empty report that says so |
 | LLM key rejected | The session continues in search-only mode and says so |
 | An LLM call fails, is refused, or is cut off | That step falls back or is omitted; the reason is listed under limitations |

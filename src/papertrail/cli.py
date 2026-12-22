@@ -12,7 +12,7 @@ from papertrail import __version__
 from papertrail.core.config import ALL_PROVIDERS, Settings, load_settings
 from papertrail.core.errors import ConfigError, PaperTrailError
 from papertrail.core.store import SessionStore
-from papertrail.models.paper import PublicationType
+from papertrail.models.paper import ImpactLevel, PublicationType
 from papertrail.models.research import (
     MAX_RESULTS_HARD_CAP,
     PeerReviewFilter,
@@ -22,6 +22,7 @@ from papertrail.models.research import (
     current_year,
 )
 from papertrail.skills.export import EXPORT_FORMATS, FILE_EXTENSIONS, export_report
+from papertrail.skills.impact import IMPACT_LABELS
 
 FORMAT_ALIASES = {"md": "markdown", "bib": "bibtex"}
 
@@ -89,6 +90,17 @@ def build_parser() -> argparse.ArgumentParser:
     peer.add_argument("--exclude-preprints", action="store_true", help="leave out preprints")
     peer.add_argument("--preprints-only", action="store_true", help="only preprints")
     research.add_argument("--open-access", action="store_true", help="only open-access papers")
+    research.add_argument(
+        "--min-impact",
+        type=ImpactLevel,
+        choices=[ImpactLevel.MODERATE, ImpactLevel.HIGH, ImpactLevel.EXCEPTIONAL],
+        metavar="LEVEL",
+        help="keep only papers whose citation or venue standing is at least "
+        "moderate, high or exceptional (drops most very recent papers and preprints)",
+    )
+    research.add_argument(
+        "--min-citations", type=int, metavar="N", help="keep only papers cited at least N times"
+    )
     research.add_argument(
         "--no-foundational",
         action="store_true",
@@ -177,6 +189,8 @@ def build_request(
         sources=args.sources,
         peer_review=peer,
         open_access_only=args.open_access,
+        min_impact=args.min_impact,
+        min_citations=args.min_citations,
         include_foundational=not args.no_foundational,
         use_cache=not args.no_cache,
     )
@@ -200,7 +214,15 @@ def print_summary(report: ResearchReport) -> None:
         print(f"{year if year is not None else 'Year unknown'}")
         for paper in papers:
             marker = " (older work, outside your year range)" if paper.outside_window else ""
-            print(f"  [{paper.ref:>2}] {paper.score:>3}/100  {paper.title[:90]}{marker}")
+            impact = IMPACT_LABELS[paper.impact_level]
+            print(
+                f"  [{paper.ref:>2}] {paper.score:>3}/100  {impact:<21}  {paper.title[:80]}{marker}"
+            )
+    best = report.best_bets()
+    if best:
+        print("\nWhere to start (strong match and well regarded):")
+        for paper in best:
+            print(f"  [{paper.ref:>2}] {paper.title[:100]}")
     limitations = report.search_log.limitations
     if limitations:
         print("\nLimitations of this search:")
