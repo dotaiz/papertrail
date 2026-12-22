@@ -9,6 +9,7 @@
 An open-source research assistant that runs on your own machine. Give it a topic and it finds the papers,<br/>
 checks that they exist, ranks them against your question and writes a cited overview of the field.
 
+[![CI](https://github.com/dotaiz/papertrail/actions/workflows/ci.yml/badge.svg)](https://github.com/dotaiz/papertrail/actions/workflows/ci.yml)
 ![Python 3.11 to 3.15](https://img.shields.io/badge/python-3.11%20to%203.15-3776ab)
 ![License: MIT](https://img.shields.io/badge/license-MIT-2f6fd0)
 ![Tested on macOS and Linux](https://img.shields.io/badge/tested%20on-macOS%20%7C%20Linux-2f6fd0)
@@ -101,7 +102,7 @@ Results are grouped by publication year, newest first, and ranked by relevance w
 
 ```bash
 # 1. Download the code and install it into its own environment
-git clone <repository-url> papertrail
+git clone https://github.com/dotaiz/papertrail.git
 cd papertrail
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate

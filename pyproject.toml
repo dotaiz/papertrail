@@ -45,6 +45,11 @@ dev = [
     "mypy>=2.5,<2.6",
 ]
 
+[project.urls]
+Repository = "https://github.com/dotaiz/papertrail"
+Issues = "https://github.com/dotaiz/papertrail/issues"
+Documentation = "https://github.com/dotaiz/papertrail#readme"
+
 [project.scripts]
 papertrail = "papertrail.cli:main"
 
