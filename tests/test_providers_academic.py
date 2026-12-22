@@ -241,8 +241,15 @@ def test_arxiv_feed_is_normalised():
     assert first.publication_type is PublicationType.PREPRINT
     assert first.peer_review_status is PeerReviewStatus.PREPRINT
     assert first.is_open_access is True and first.year == 2025
-    assert second.doi == "10.1234/published.2"
-    assert "published version" in second.flags[0]
+    # The DOI field of an arXiv record is typed in by the submitter and names another
+    # record. It is kept as that statement, never as this preprint's own DOI.
+    assert second.doi is None and second.key == "arxiv:2501.00002"
+    assert second.identifiers["published_doi"] == "10.1234/published.2"
+    assert second.versions[0].doi is None and second.versions[0].venue == "arXiv"
+    assert second.flags == [
+        "The arXiv record names a published version of this preprint: DOI 10.1234/published.2 "
+        "(as entered by the submitter)"
+    ]
 
 
 def test_arxiv_query_building():

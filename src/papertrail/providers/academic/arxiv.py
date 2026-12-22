@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET  # noqa: S405 - input is checked for DTDs bef
 from papertrail.core.errors import ProviderError
 from papertrail.core.text import clean_text, normalize_doi, tokenize
 from papertrail.models.paper import (
+    STATED_DOI,
     Author,
     EvidenceLevel,
     Paper,
@@ -88,14 +89,19 @@ def parse_entry(entry: ET.Element) -> Paper | None:
     if category is not None and category.get("term"):
         identifiers["arxiv_category"] = str(category.get("term"))
     flags = []
+    if published_doi:
+        # The submitter typed this DOI in; arXiv does not check it. It is kept as a
+        # statement about another record and is never used as this record's own DOI.
+        identifiers[STATED_DOI] = published_doi
     if published_doi or journal_ref:
-        where = journal_ref or f"DOI {published_doi}"
-        flags.append(f"arXiv lists a published version of this preprint: {where}")
+        where = ", ".join(filter(None, [journal_ref, published_doi and f"DOI {published_doi}"]))
+        flags.append(
+            f"The arXiv record names a published version of this preprint: {where} "
+            "(as entered by the submitter)"
+        )
 
     paper = Paper(
-        key=paper_key(
-            doi=published_doi, arxiv_id=arxiv_id, provider="arxiv", native_id=arxiv_id, title=title
-        ),
+        key=paper_key(arxiv_id=arxiv_id, provider="arxiv", native_id=arxiv_id, title=title),
         title=title,
         authors=authors,
         year=year,
@@ -103,7 +109,6 @@ def parse_entry(entry: ET.Element) -> Paper | None:
         venue="arXiv",
         publication_type=PublicationType.PREPRINT,
         peer_review_status=PeerReviewStatus.PREPRINT,
-        doi=published_doi,
         url=url,
         open_access_url=f"https://arxiv.org/pdf/{arxiv_id}",
         is_open_access=True,
@@ -118,9 +123,8 @@ def parse_entry(entry: ET.Element) -> Paper | None:
             provider="arxiv",
             publication_type=PublicationType.PREPRINT,
             year=year,
-            doi=published_doi,
             url=url,
-            venue=journal_ref or "arXiv",
+            venue="arXiv",
         )
     ]
     return paper

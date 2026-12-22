@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 import pytest
 
 from papertrail.core.config import Settings
 from papertrail.core.errors import LLMError
-from papertrail.models.paper import PublicationType, VerificationStatus
+from papertrail.models.paper import PaperVersion, PublicationType, VerificationStatus
 from papertrail.models.research import ResearchRequest, TopicAnalysis
 from papertrail.providers.academic.crossref import CrossrefProvider
+from papertrail.skills import verify as verify_module
+from papertrail.skills.dedupe import deduplicate
 from papertrail.skills.gaps import analyze_gaps
 from papertrail.skills.synthesis import CitationChecker, synthesize_literature
 from papertrail.skills.verify import verify_papers
@@ -135,6 +139,25 @@ def test_citation_checker_edge_cases():
     assert check.text("See [P1; P2] and [P9] .") == "See [1, 2] and."
     assert check.text("No citations here.") == "No citations here."
     assert check.removed == 3
+    assert check.text("Both [P1 P2], again [ p1 ,P2 , ] and [P1;P2;].") == (
+        "Both [1, 2], again [1, 2] and [1, 2]."
+    )
+    assert check.split("Shown twice [P2 P1].", ["P1"]) == ("Shown twice.", [1, 2])
+    # An ID with thousands of digits is not a number worth converting.
+    assert check.refs(["P" + "9" * 5000]) == [] and check.text("[P" + "9" * 5000 + "]")
+
+
+def test_a_malformed_citation_list_cannot_stall_the_session():
+    """Seen in review: 26 space-separated IDs in an unclosed list took ten seconds, and
+    each further ID doubled it. The work is done on the server's event loop."""
+    check = CitationChecker(papers(2))
+    ids = " ".join(f"P{n}" for n in range(1, 400))
+    started = time.perf_counter()
+    for text in (f"[{ids} and others]", f"[{ids}", f"[{ids},,]", "[" * 5000 + ids, f"[{ids} " * 30):
+        check.text(text, max_length=200_000)
+        check.split(text, [], max_length=200_000)
+    assert time.perf_counter() - started < 2
+    assert check.text(f"Many agree [{ids}].", max_length=200_000) == "Many agree [1, 2]."
 
 
 # --- verification --------------------------------------------------------------------------
@@ -248,6 +271,111 @@ async def test_crossref_sourced_and_arxiv_records():
     assert from_crossref.verification.status is VerificationStatus.VERIFIED
     assert from_arxiv.verification.status is VerificationStatus.VERIFIED
     assert http.calls == []  # nothing needed looking up
+
+
+async def test_only_the_record_shown_counts_as_coming_from_the_registry():
+    """A Crossref record tied to the entry by title says nothing about the entry's DOI."""
+    journal = make_paper(doi="10.1234/example.1", source="openalex", year=2025)
+    journal.versions = [
+        PaperVersion(
+            provider="openalex", publication_type=PublicationType.JOURNAL_ARTICLE,
+            doi="10.1234/example.1",
+        )
+    ]  # fmt: skip
+    posted = make_paper(doi="10.1234/posted.1", source="crossref", ptype=PublicationType.PREPRINT)
+    posted.versions = [
+        PaperVersion(
+            provider="crossref", publication_type=PublicationType.PREPRINT, doi="10.1234/posted.1"
+        )
+    ]
+    paper = deduplicate([journal, posted])[0]
+    assert paper.doi == "10.1234/example.1" and paper.sources == ["openalex", "crossref"]
+    assert paper.own_sources == ["openalex"]
+
+    http = registry_http([crossref_item(1, title=[paper.title])])
+    await verify([paper], http)
+    # The DOI is looked up, not waved through because Crossref is among the sources.
+    assert [call.url.params["filter"] for call in http.calls] == ["doi:10.1234/example.1"]
+    assert paper.verification.status is VerificationStatus.VERIFIED
+    assert paper.verification.checks[0] == "DOI found in Crossref registry"
+    assert not any("sources" in check for check in paper.verification.checks)
+
+    # A record without a DOI is not "retrieved directly from arXiv" because a preprint
+    # with the same title was found beside it.
+    plain = make_paper("Example record that has no identifier of its own", doi=None)
+    plain.versions = [
+        PaperVersion(provider="openalex", publication_type=PublicationType.JOURNAL_ARTICLE)
+    ]
+    preprint = make_paper(
+        "Example record that has no identifier of its own", doi=None, source="arxiv",
+        ptype=PublicationType.PREPRINT, identifiers={"arxiv": "2501.00009"},
+    )  # fmt: skip
+    preprint.versions = [
+        PaperVersion(
+            provider="arxiv", publication_type=PublicationType.PREPRINT,
+            url="https://arxiv.org/abs/2501.00009",
+        )
+    ]  # fmt: skip
+    merged = deduplicate([plain, preprint])[0]
+    await verify([merged], registry_http())
+    assert merged.sources == ["openalex", "arxiv"]
+    assert merged.verification.status is VerificationStatus.UNVERIFIED
+
+
+async def test_records_under_one_identifier_are_named_as_such():
+    paper = make_paper(doi="10.1234/example.1", year=2025)
+    paper.sources = ["openalex", "europepmc"]
+    await verify([paper], registry_http([crossref_item(1, title=[paper.title])]))
+    assert paper.verification.checks[-1] == (
+        "Listed under the same identifier by 2 sources: openalex, europepmc"
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"data": {"attributes": ["not", "a", "mapping"]}},
+        {"data": ["unexpected"]},
+        {"data": {"attributes": {"titles": "one string"}}},
+        {"data": {"attributes": {"titles": [{"title": 7}], "creators": {"name": "x"}}}},
+        ["a list at the top"],
+        {"data": {"attributes": {"titles": [{"title": "Example title"}], "creators": [5]}}},
+    ],
+)
+async def test_an_oddly_shaped_registry_answer_is_not_fatal(answer):
+    paper = make_paper("Example title", doi="10.48550/arxiv.2501.00001", year=2025)
+    other = make_paper("Example with registered DOI", doi="10.9999/registered")
+
+    def datacite(request):
+        if request.url.path.endswith("2501.00001"):
+            return json_response(answer)
+        return httpx.Response(404, text="{}")
+
+    http = registry_http(
+        datacite=datacite, doi_org=lambda request: json_response({"responseCode": 1})
+    )
+    assert await verify([paper, other], http) == []
+    assert paper.verification.status in (
+        VerificationStatus.VERIFIED,  # the last answer is readable apart from its author
+        VerificationStatus.PARTIAL,
+    )
+    assert other.verification.status is VerificationStatus.PARTIAL
+
+
+async def test_an_unexpected_error_leaves_one_paper_unverified_and_says_so(monkeypatch):
+    async def broken(http, doi, use_cache):
+        raise RuntimeError("no such attribute")
+
+    monkeypatch.setattr(verify_module, "_datacite_record", broken)
+    first = make_paper("Example title", doi="10.48550/arxiv.2501.00001")
+    second = make_paper(doi="10.1234/example.9", source="crossref")
+    notes = await verify([first, second], registry_http())
+    assert first.verification.status is VerificationStatus.UNVERIFIED
+    assert "could not be read" in first.verification.issues[0]
+    assert second.verification.status is VerificationStatus.VERIFIED
+    assert notes == [
+        "1 paper(s) could not be verified because a registry answered in an unexpected form."
+    ]
 
 
 async def test_datacite_doi_is_verified_against_datacite():

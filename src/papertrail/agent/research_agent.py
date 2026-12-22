@@ -21,7 +21,7 @@ from papertrail.core.config import Settings
 from papertrail.core.errors import LLMError, PaperTrailError
 from papertrail.core.http import HttpClient
 from papertrail.core.store import SessionStore
-from papertrail.models.paper import IMPACT_RANK, Paper
+from papertrail.models.paper import IMPACT_RANK, Paper, VerificationStatus
 from papertrail.models.research import (
     ProgressEvent,
     ProviderRun,
@@ -38,7 +38,7 @@ from papertrail.providers.academic.openalex import OpenAlexProvider
 from papertrail.providers.llm import LLMProvider, build_llm
 from papertrail.skills.dedupe import deduplicate
 from papertrail.skills.gaps import analyze_gaps
-from papertrail.skills.impact import assess_impact, enrich_impact
+from papertrail.skills.impact import assess_impact, enrich_impact, withhold_impact
 from papertrail.skills.queries import build_queries
 from papertrail.skills.relevance import prerank, score_papers
 from papertrail.skills.search import (
@@ -268,6 +268,9 @@ class ResearchAgent:
         limitations += await verify_papers(
             selected, crossref, self.http, use_cache=request.use_cache
         )
+        for paper in selected:
+            if paper.verification.status is VerificationStatus.CONFLICT:
+                withhold_impact(paper)
 
         # 8. Summarize ----------------------------------------------------------------------
         if llm is not None and selected:

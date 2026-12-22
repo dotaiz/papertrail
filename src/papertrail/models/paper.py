@@ -19,6 +19,15 @@ MAX_NAME_CHARS = 300
 MAX_ABSTRACT_CHARS = 20_000
 
 
+# How a record was tied to the entry it is listed under (PaperVersion.matched_by).
+MATCHED_BY_IDENTIFIER = "identifier"  # shares a DOI, arXiv id, PubMed id or OpenAlex id
+MATCHED_BY_TITLE = "title"  # same title, and the first authors agree
+MATCHED_BY_STATED_DOI = "stated-doi"  # a preprint names this DOI as its article; authors agree
+# Key in Paper.identifiers for the DOI a preprint's submitter gives for the published
+# article. It is that person's statement about another record, not this record's DOI.
+STATED_DOI = "published_doi"
+
+
 def _shorten(value: str | None, limit: int) -> str | None:
     if value is not None and len(value) > limit:
         return value[: limit - 1].rstrip() + "…"
@@ -88,6 +97,7 @@ class PaperVersion(BaseModel):
     doi: str | None = None
     url: str | None = None
     venue: str | None = None
+    matched_by: str = MATCHED_BY_IDENTIFIER
 
     @field_validator("doi")
     @classmethod
@@ -244,6 +254,18 @@ class Paper(BaseModel):
     @property
     def impact_rank(self) -> int:
         return IMPACT_RANK[self.impact_level]
+
+    @property
+    def own_sources(self) -> list[str]:
+        """Sources that hold this very record, as opposed to another version of the work.
+
+        A source counts when one of its records shares an identifier with this entry.
+        One whose only record was associated by title, or through a DOI that a
+        preprint's submitter stated, says nothing about this record's own metadata.
+        """
+        tied = {v.provider for v in self.versions if v.matched_by == MATCHED_BY_IDENTIFIER}
+        loose = {v.provider for v in self.versions} - tied
+        return [s for s in self.sources if s not in loose]
 
     @property
     def first_author_surname(self) -> str | None:

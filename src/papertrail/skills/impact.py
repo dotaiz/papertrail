@@ -285,6 +285,22 @@ async def enrich_impact(
     return notes
 
 
+def withhold_impact(paper: Paper) -> None:
+    """Show no impact level for a record that disagrees with its own registry entry.
+
+    Citation and venue data are fetched by DOI. If the registry describes that DOI
+    differently from this record, the data may belong to a different work.
+    """
+    paper.impact = ImpactSignals(
+        level=ImpactLevel.UNKNOWN,
+        basis=(
+            "Not assessed: this record disagrees with the registry entry for its DOI, so "
+            "the citation and venue data found under that DOI may describe another work."
+        ),
+        source="none",
+    )
+
+
 def _add_note(notes: list[str], note: str) -> None:
     if note not in notes:
         notes.append(note)

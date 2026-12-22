@@ -6,13 +6,19 @@ Output: each paper gets a Verification (status, checks performed, issues found).
         scholarly DOIs) in batches. DOIs Crossref does not know are looked up in
         DataCite (which registers arXiv, Zenodo and many thesis DOIs), and
         failing that, checked for existence with the DOI Foundation's resolver.
-Failure handling: if a registry cannot be reached, affected papers stay
-"unverified" with the reason recorded. Verification never invents or edits
-bibliographic metadata; it only confirms, flags, or adds retraction notices.
+Failure handling: if a registry cannot be reached, or answers with something
+that cannot be read, the affected papers stay "unverified" with the reason
+recorded. Verification never invents or edits bibliographic metadata; it only
+confirms, flags, or adds retraction notices.
+
+What is checked is the record shown. Another version of the work that was
+associated by title (see ``skills/dedupe.py``) is not evidence about this
+record's DOI, and is not counted as such.
 """
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import quote
 
 from papertrail.core.errors import PaperTrailError
@@ -26,6 +32,8 @@ from papertrail.models.paper import (
     VerificationStatus,
 )
 from papertrail.providers.academic.crossref import CrossrefProvider
+
+log = logging.getLogger(__name__)
 
 BATCH_SIZE = 20
 TITLE_MATCH_THRESHOLD = 0.6
@@ -104,16 +112,19 @@ async def _datacite_record(http: HttpClient, doi: str, use_cache: bool) -> Paper
         )
     except PaperTrailError:
         return None
-    attributes = (
-        ((data.get("data") or {}).get("attributes") or {}) if isinstance(data, dict) else {}
-    )
-    titles = attributes.get("titles") or []
-    title = clean_text(titles[0].get("title")) if titles and isinstance(titles[0], dict) else None
-    if status != 200 or not title:
+    record = data.get("data") if isinstance(data, dict) else None
+    attributes = record.get("attributes") if isinstance(record, dict) else None
+    if status != 200 or not isinstance(attributes, dict):
+        return None
+    titles = attributes.get("titles")
+    first_title = titles[0] if isinstance(titles, list) and titles else None
+    title = clean_text(first_title.get("title")) if isinstance(first_title, dict) else None
+    if not title:
         return None
     year = attributes.get("publicationYear")
-    creators = attributes.get("creators") or []
-    first = creators[0] if creators and isinstance(creators[0], dict) else {}
+    creators = attributes.get("creators")
+    first = creators[0] if isinstance(creators, list) and creators else None
+    first = first if isinstance(first, dict) else {}
     name = clean_text(first.get("name") or first.get("familyName"))
     return Paper(
         key=f"doi:{doi}",
@@ -154,7 +165,7 @@ async def verify_papers(
     registry: dict[str, Paper] = {}
     crossref_failed = crossref is None
     if crossref is not None:
-        dois = sorted({p.doi for p in with_doi if p.doi and "crossref" not in p.sources})
+        dois = sorted({p.doi for p in with_doi if p.doi and not _from_crossref(p)})
         for start in range(0, len(dois), BATCH_SIZE):
             try:
                 registry.update(
@@ -167,11 +178,35 @@ async def verify_papers(
                 limitations.append(f"Crossref DOI verification was incomplete: {exc}")
                 break
 
+    unreadable = 0
     for paper in papers:
-        paper.verification = await _verify_one(paper, registry, crossref_failed, http, use_cache)
+        try:
+            paper.verification = await _verify_one(
+                paper, registry, crossref_failed, http, use_cache
+            )
+        except Exception:  # noqa: BLE001 - one odd registry answer must not end the session
+            log.exception("unexpected error while verifying a paper")
+            unreadable += 1
+            paper.verification = Verification(
+                status=VerificationStatus.UNVERIFIED,
+                issues=["The registry's answer for this DOI could not be read, so it is unchecked"],
+            )
         if paper.is_retracted:
             paper.add_flag("RETRACTED: at least one source marks this work as retracted")
+    if unreadable:
+        limitations.append(
+            f"{unreadable} paper(s) could not be verified because a registry answered in an "
+            "unexpected form."
+        )
     return limitations
+
+
+def _from_crossref(paper: Paper) -> bool:
+    """True if Crossref itself returned the record for the DOI this entry shows."""
+    if "crossref" not in paper.own_sources:
+        return False
+    registry_dois = [v.doi for v in paper.versions if v.provider == "crossref"]
+    return not registry_dois or paper.doi in registry_dois
 
 
 async def _verify_one(
@@ -184,7 +219,7 @@ async def _verify_one(
     if not paper.doi:
         return _verify_without_doi(paper)
 
-    if "crossref" in paper.sources:
+    if _from_crossref(paper):
         verification = Verification(
             status=VerificationStatus.VERIFIED,
             checks=["Record retrieved directly from Crossref, the DOI registration agency"],
@@ -220,29 +255,33 @@ async def _verify_one(
                 status=VerificationStatus.UNVERIFIED,
                 issues=["DOI could not be checked (registry unreachable)"],
             )
-    if len(paper.sources) > 1:
+    holders = paper.own_sources
+    if len(holders) > 1:
         verification.checks.append(
-            f"Found independently in {len(paper.sources)} sources: {', '.join(paper.sources)}"
+            f"Listed under the same identifier by {len(holders)} sources: {', '.join(holders)}"
         )
     return verification
 
 
 def _verify_without_doi(paper: Paper) -> Verification:
     """No DOI: the best available evidence is the record in a repository of record."""
-    if "arxiv" in paper.sources and paper.identifiers.get("arxiv"):
+    holders = paper.own_sources
+    if "arxiv" in holders and paper.identifiers.get("arxiv"):
         return Verification(
             status=VerificationStatus.VERIFIED,
             checks=["Record retrieved directly from arXiv, the repository of record"],
         )
-    if "europepmc" in paper.sources and paper.identifiers.get("pmid"):
+    if "europepmc" in holders and paper.identifiers.get("pmid"):
         return Verification(
             status=VerificationStatus.VERIFIED,
             checks=["PubMed record retrieved via Europe PMC"],
         )
-    if len(paper.sources) > 1:
+    if len(holders) > 1:
         return Verification(
             status=VerificationStatus.PARTIAL,
-            checks=[f"Found independently in {len(paper.sources)} sources"],
+            checks=[
+                f"Listed under the same identifier by {len(holders)} sources: {', '.join(holders)}"
+            ],
             issues=["No DOI available to verify against a registry"],
         )
     return Verification(

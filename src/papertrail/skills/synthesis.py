@@ -31,8 +31,13 @@ from papertrail.models.research import (
 from papertrail.providers.llm.base import LLMProvider
 
 DIGEST_ABSTRACT_CHARS = 900
-_CITATION_RE = re.compile(r"\[\s*((?:P\d+\s*[,;]?\s*)+)\]", re.IGNORECASE)
-_ID_RE = re.compile(r"P(\d+)", re.IGNORECASE)
+# A bracketed list of paper IDs: "[P3]", "[P3, P9]", "[P3; P9]" or "[P3 P9]". Between
+# two IDs there is exactly one way to match (a comma or semicolon, or else spaces), so a
+# malformed list fails at once instead of being retried in every possible split.
+_CITATION_RE = re.compile(
+    r"\[\s*(P\d{1,6}(?:\s*[,;]\s*P\d{1,6}|\s+P\d{1,6})*)(?:\s*[,;])?\s*\]", re.IGNORECASE
+)
+_ID_RE = re.compile(r"P(\d{1,6})", re.IGNORECASE)
 
 GROUNDING_RULES = """Grounding rules:
 - Use only the paper digests provided. Do not use outside knowledge and do not mention any

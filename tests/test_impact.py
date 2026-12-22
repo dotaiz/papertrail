@@ -558,6 +558,35 @@ def test_recent_means_this_year_and_last_only():
 
 
 @anyio
+async def test_a_record_that_conflicts_with_its_registry_entry_gets_no_impact_level(tmp_path):
+    """Citation data is fetched by DOI; if the DOI belongs to something else, so does the data."""
+
+    def crossref(request: httpx.Request) -> httpx.Response:
+        if "query.bibliographic" in request.url.params:
+            return json_response(crossref_payload([]))
+        wanted = [part.removeprefix("doi:") for part in request.url.params["filter"].split(",")]
+        items = []
+        for doi in wanted:
+            n = int(doi.rsplit(".", 1)[-1])
+            title = "A different work altogether" if n == 2 else openalex_work(n)["title"]
+            items.append(crossref_item(n, title=[title]))
+        return json_response(crossref_payload(items))
+
+    routes = default_routes() | {"api.crossref.org": crossref}
+    agent = make_agent(tmp_path, FakeLLM(), routes=routes)
+    report = await agent.run(request(sources=["openalex"], include_foundational=False))
+    by_doi = {p.doi: p for p in report.papers}
+    disputed, sound = by_doi["10.1234/example.2"], by_doi["10.1234/example.1"]
+    assert disputed.verification.status is VerificationStatus.CONFLICT
+    assert disputed.impact.level is ImpactLevel.UNKNOWN
+    assert disputed.impact.basis.startswith("Not assessed: this record disagrees with the registry")
+    assert disputed.impact.citation_percentile is None and disputed.impact.venue_id is None
+    assert sound.verification.status is VerificationStatus.VERIFIED and sound.impact_rank >= 3
+    assert disputed not in report.best_bets()
+    assert "Not assessed: this record disagrees" in render_markdown(report)
+
+
+@anyio
 async def test_no_openalex_means_no_impact_lookups(tmp_path):
     agent = make_agent(tmp_path, FakeLLM())
     report = await agent.run(request(sources=["arxiv"], include_foundational=False))
