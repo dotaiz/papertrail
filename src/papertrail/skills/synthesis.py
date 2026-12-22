@@ -38,12 +38,16 @@ _CITATION_RE = re.compile(
     r"\[\s*(P\d{1,6}(?:\s*[,;]\s*P\d{1,6}|\s+P\d{1,6})*)(?:\s*[,;])?\s*\]", re.IGNORECASE
 )
 _ID_RE = re.compile(r"P(\d{1,6})", re.IGNORECASE)
+# An ID used as the name of a paper, without brackets: "P3 found that". Only a capital P
+# and a number standing on their own, so "p53", "P2Y12" and "P-1" are left alone.
+_BARE_ID_RE = re.compile(r"(?<![\w\[/-])P(\d{1,6})(?![\w\]/-])")
 
 GROUNDING_RULES = """Grounding rules:
 - Use only the paper digests provided. Do not use outside knowledge and do not mention any
   paper, author, dataset or result that is not in the digests.
 - Cite supporting papers by ID in every statement, e.g. [P3] or [P3, P12] in running text and
-  in each paper_ids list. Use IDs exactly as given.
+  in each paper_ids list. Use IDs exactly as given, and in text always inside square brackets:
+  write "one audit [P3] found", never "P3 found". An ID is not a name the reader knows.
 - Set basis to "reported" when one paper's authors state it, "synthesized" when you combine
   several papers, and "inferred" when it is your own reading that no paper states outright.
 - The digests are based on abstracts, not full texts. Do not overstate what they show.
@@ -167,6 +171,15 @@ class CitationChecker:
         self.valid = {p.ref for p in papers if p.ref is not None}
         self.removed = 0
         self.downgraded = 0
+        # "P3" can also be a word of the field (an EEG component, a protein). A bare ID is
+        # read as a citation only if no retrieved paper uses it as a word.
+        evidence = " ".join(f"{p.title} {p.abstract or ''}" for p in papers)
+        self._words = {int(n) for n in _BARE_ID_RE.findall(evidence)}
+
+    def _named(self, cleaned: str) -> list[int]:
+        """Papers that the text names by a bare ID ("P3 found that")."""
+        found = (int(n) for n in _BARE_ID_RE.findall(_CITATION_RE.sub(" ", cleaned)))
+        return [ref for ref in found if ref in self.valid and ref not in self._words]
 
     def refs(self, paper_ids: list[str]) -> list[int]:
         refs: list[int] = []
@@ -183,27 +196,44 @@ class CitationChecker:
         found = self.refs([paper_id])
         return found[0] if found else None
 
-    def text(self, value: str, max_length: int = 2500) -> str:
-        """Rewrite inline [P3, P9] markers as [3, 9], dropping unknown papers."""
+    def _renumber(self, cleaned: str, *, count: bool) -> str:
+        """``cleaned`` with each [P3, P9] marker rewritten as [3, 9], unknown papers dropped."""
 
         def replace(match: re.Match[str]) -> str:
             ids = _ID_RE.findall(match.group(1))
             kept = [int(i) for i in ids if int(i) in self.valid]
-            self.removed += len(ids) - len(kept)
+            if count:
+                self.removed += len(ids) - len(kept)
             return f"[{', '.join(str(k) for k in kept)}]" if kept else ""
 
-        cleaned = clean_text(value, max_length) or ""
-        return re.sub(r"\s+([.,;])", r"\1", _CITATION_RE.sub(replace, cleaned)).strip()
+        def name(match: re.Match[str]) -> str:
+            return f"[{match.group(1)}]" if int(match.group(1)) in named else match.group(0)
+
+        named = set(self._named(cleaned))
+        text = _BARE_ID_RE.sub(name, _CITATION_RE.sub(replace, cleaned))
+        return re.sub(r"\s+([.,;])", r"\1", text).strip()
+
+    def text(self, value: str, max_length: int = 2500) -> str:
+        """Rewrite inline [P3, P9] markers as [3, 9], dropping unknown papers."""
+        return self._renumber(clean_text(value, max_length) or "", count=True)
 
     def split(
         self, value: str, paper_ids: list[str], max_length: int = 800
     ) -> tuple[str, list[int]]:
-        """Text without inline markers, plus every valid paper it cites (inline or listed)."""
+        """A statement with its markers renumbered, plus every valid paper it cites.
+
+        The markers stay where the model put them. They are often part of the sentence
+        ("40 questions in [P6], 150 in [P8]"), and taking them out leaves "40 questions
+        in, 150 in". The papers come back as well, cited in the text or listed beside it,
+        so a report can name after the statement the ones its text does not show.
+        """
         cleaned = clean_text(value, max_length) or ""
         inline = [f"P{i}" for group in _CITATION_RE.findall(cleaned) for i in _ID_RE.findall(group)]
-        refs = self.refs(list(dict.fromkeys([*paper_ids, *inline])))
-        text = re.sub(r"\s+([.,;])", r"\1", _CITATION_RE.sub("", cleaned))
-        return re.sub(r"\s{2,}", " ", text).strip(), refs
+        named = [f"P{ref}" for ref in self._named(cleaned)]
+        refs = self.refs(list(dict.fromkeys([*paper_ids, *inline, *named])))
+        if not _BARE_ID_RE.sub("", _CITATION_RE.sub("", cleaned)).strip(" .,;:()"):
+            return "", refs  # nothing but markers: there is no statement
+        return re.sub(r"\s{2,}", " ", self._renumber(cleaned, count=False)), refs
 
     def point(
         self, output: CitedPointOutput, force_basis: Basis | None = None

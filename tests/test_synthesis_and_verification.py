@@ -15,7 +15,7 @@ from papertrail.providers.academic.crossref import CrossrefProvider
 from papertrail.skills import verify as verify_module
 from papertrail.skills.dedupe import deduplicate
 from papertrail.skills.gaps import analyze_gaps
-from papertrail.skills.synthesis import CitationChecker, synthesize_literature
+from papertrail.skills.synthesis import CitationChecker, CitedPointOutput, synthesize_literature
 from papertrail.skills.verify import verify_papers
 from tests.conftest import (
     FakeLLM,
@@ -81,7 +81,9 @@ async def test_citations_are_validated_against_retrieved_papers():
         == "Work converges on privacy [1, 2]. A fabricated source says otherwise."
     )
     assert [t.name for t in synthesis.themes] == ["Privacy"]  # the unsupported theme is dropped
-    assert synthesis.themes[0].paper_refs == [2, 1] and "[" not in synthesis.themes[0].description
+    # A citation written inside the text stays there, renumbered, and counts as a reference.
+    assert synthesis.themes[0].description == "Private training [1]."
+    assert synthesis.themes[0].paper_refs == [2, 1]
     assert [i.paper_ref for i in synthesis.foundational] == [1]
     assert [y.year for y in synthesis.evolution] == [2024]
     assert synthesis.methodologies[0].paper_refs == [1, 2]
@@ -89,10 +91,9 @@ async def test_citations_are_validated_against_retrieved_papers():
     # A "reported" claim whose only citation was invalid cannot stay presented as evidence.
     trend = synthesis.emerging_approaches[0]
     assert trend.paper_refs == [] and trend.basis == "inferred"
-    # Inline citations are folded into the reference list.
     assert (
         synthesis.agreements[0].paper_refs == [3]
-        and synthesis.agreements[0].text == "Inline only cite."
+        and synthesis.agreements[0].text == "Inline only cite [3]."
     )
     notes = " ".join(synthesis.notes)
     assert "removed" in notes and "relabelled as inferred" in notes
@@ -142,9 +143,48 @@ def test_citation_checker_edge_cases():
     assert check.text("Both [P1 P2], again [ p1 ,P2 , ] and [P1;P2;].") == (
         "Both [1, 2], again [1, 2] and [1, 2]."
     )
-    assert check.split("Shown twice [P2 P1].", ["P1"]) == ("Shown twice.", [1, 2])
+    assert check.split("Shown twice [P2 P1].", ["P1"]) == ("Shown twice [2, 1].", [1, 2])
     # An ID with thousands of digits is not a number worth converting.
     assert check.refs(["P" + "9" * 5000]) == [] and check.text("[P" + "9" * 5000 + "]")
+
+
+def test_a_citation_inside_a_sentence_stays_in_the_sentence():
+    """Seen in a live report: "10 questions in [P2], 40 in [P1]" came out as
+    "10 questions in, 40 in", because every marker was taken out of the text."""
+    check = CitationChecker(papers(3))
+    text, refs = check.split(
+        "Question sets are small (10 questions in [P2], 40 in [P1, P3]), as [P1] notes [P9].",
+        ["P3", "P2", "P77"],
+    )
+    assert text == "Question sets are small (10 questions in [2], 40 in [1, 3]), as [1] notes."
+    assert refs == [3, 2, 1]
+    assert check.removed == 2  # P77 and P9, each counted once
+
+    # Text that is nothing but markers is no statement.
+    assert check.split("[P1] [P2].", []) == ("", [1, 2])
+    assert check.point(CitedPointOutput(text="[P1]", paper_ids=[], basis="reported")) is None
+
+
+def test_a_paper_named_by_its_bare_id_becomes_a_citation():
+    """Seen in a live report: "P3 calls for separate evaluation, and P4 notes ..." reached
+    the reader with the internal IDs in it."""
+    check = CitationChecker(papers(3))
+    text, refs = check.split("Only P1 audits this; P2 and [P3] do not. P9 is not a paper.", [])
+    assert text == "Only [1] audits this; [2] and [3] do not. P9 is not a paper."
+    assert refs == [3, 1, 2] and check.removed == 0
+    assert check.text("Found in P1, p2 and P3.") == "Found in [1], p2 and [3]."
+    # Tokens that only look like an ID are left alone.
+    untouched = "p53, P2Y12, P-1, P1-weighted, CYP1/P2 and P450 are not citations."
+    assert check.text(untouched) == untouched
+
+
+def test_a_bare_id_that_is_a_word_of_the_field_is_not_a_citation():
+    selected = papers(3)
+    selected[0].abstract = "We measure the P3 amplitude in an oddball task."
+    check = CitationChecker(selected)
+    text, refs = check.split("The P3 amplitude falls with age, as P2 and [P1] report.", [])
+    assert text == "The P3 amplitude falls with age, as [2] and [1] report."
+    assert refs == [1, 2]
 
 
 def test_a_malformed_citation_list_cannot_stall_the_session():

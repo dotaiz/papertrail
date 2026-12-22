@@ -393,6 +393,27 @@ def test_text_from_records_and_models_adds_nothing_to_the_markdown_report():
     assert title_cell.endswith("https://evil.example/definition") and "cell" in title_cell
 
 
+def test_a_statement_is_followed_only_by_the_references_its_text_does_not_show(report):
+    points = [
+        CitedPoint(
+            text="Sets are small (10 in [2], 40 in [1]).", paper_refs=[1, 2], basis="reported"
+        ),
+        CitedPoint(
+            text="Grounding helps [1], as others agree.", paper_refs=[1, 3], basis="synthesized"
+        ),
+        CitedPoint(text="Nothing is cited in the text.", paper_refs=[2, 3], basis="synthesized"),
+        CitedPoint(text="See [3](https://evil.example/a) there.", paper_refs=[3], basis="inferred"),
+    ]
+    synthesis = report.synthesis.model_copy(update={"methodologies": points})
+    text = render_markdown(report.model_copy(update={"synthesis": synthesis}))
+    assert "- Sets are small (10 in [2], 40 in [1]). _(reported by authors)_" in text
+    assert "- Grounding helps [1], as others agree. [3] _(synthesized across papers)_" in text
+    assert "- Nothing is cited in the text. [2, 3] _(synthesized across papers)_" in text
+    # A number followed by a parenthesis stays escaped, so it cannot become a link.
+    assert "- See \\[3\\](https://evil.example/a) there. _(inferred by PaperTrail)_" in text
+    assert not any("evil.example" in link for link in markdown_structure(text)["links"])
+
+
 def test_reference_numbers_stay_readable_but_cannot_become_links(report):
     summary = (
         "Work converges [1, 2]. See [3](https://evil.example/a) and [2]: https://evil.example/b "

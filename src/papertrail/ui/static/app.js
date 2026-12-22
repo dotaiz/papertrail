@@ -467,24 +467,38 @@ function jumpToPaper(ref) {
   card.querySelector("h3").focus({ preventScroll: true });
 }
 
-function proseWithCitations(text) {
-  // Turn "[3, 9]" markers inside the executive summary into buttons.
-  const paragraph = el("p", { class: "prose" });
-  const pattern = /\[(\d+(?:,\s*\d+)*)\]/g;
-  let last = 0, match;
-  while ((match = pattern.exec(text)) !== null) {
-    paragraph.append(text.slice(last, match.index));
-    paragraph.append(citeButtons(match[1].split(",").map((n) => parseInt(n, 10))));
-    last = pattern.lastIndex;
+const CITED = /\[(\d+(?:,\s*\d+)*)\]/g;
+
+function cited(text, tag = "span", options = {}) {
+  // The text, with each "[3, 9]" marker in it turned into buttons that jump to the paper.
+  const node = el(tag, options);
+  let last = 0;
+  for (const match of text.matchAll(CITED)) {
+    node.append(text.slice(last, match.index));
+    node.append(citeButtons(match[1].split(",").map((n) => parseInt(n, 10))));
+    last = match.index + match[0].length;
   }
-  paragraph.append(text.slice(last));
-  return paragraph;
+  node.append(text.slice(last));
+  return node;
+}
+
+function uncited(refs, text) {
+  // The references to name after a statement: those its own text does not already show.
+  const shown = new Set();
+  for (const match of text.matchAll(CITED)) {
+    for (const n of match[1].split(",")) shown.add(parseInt(n, 10));
+  }
+  return refs.filter((ref) => !shown.has(ref));
+}
+
+function proseWithCitations(text) {
+  return cited(text, "p", { class: "prose" });
 }
 
 function pointList(points, showBasis = true) {
   return el("ul", { class: "point-list" }, points.map((point) =>
     el("li", {}, [
-      point.text, citeButtons(point.paper_refs), " ",
+      cited(point.text), citeButtons(uncited(point.paper_refs, point.text)), " ",
       showBasis ? el("span", { class: "basis", text: BASIS_LABEL[point.basis] || point.basis }) : null,
     ])));
 }
@@ -505,15 +519,15 @@ function renderSynthesis() {
 
   if (s.executive_summary) section("Executive summary", proseWithCitations(s.executive_summary));
   if (s.foundational.length) {
-    section("Foundational and background work", el("ul", { class: "point-list" }, s.foundational.map((i) => el("li", {}, [i.reason, citeButtons([i.paper_ref])]))));
+    section("Foundational and background work", el("ul", { class: "point-list" }, s.foundational.map((i) => el("li", {}, [cited(i.reason), citeButtons([i.paper_ref])]))));
   }
   if (s.evolution.length) {
     section("Year-by-year evolution", el("ul", { class: "point-list" }, s.evolution.map((y) =>
-      el("li", {}, [el("strong", { text: `${y.year}: ` }), y.summary, citeButtons(y.paper_refs)]))));
+      el("li", {}, [el("strong", { text: `${y.year}: ` }), cited(y.summary), citeButtons(uncited(y.paper_refs, y.summary))]))));
   }
   if (s.themes.length) {
     section("Major research themes", el("ul", { class: "point-list" }, s.themes.map((t) =>
-      el("li", {}, [el("strong", { text: `${t.name}: ` }), t.description, citeButtons(t.paper_refs)]))));
+      el("li", {}, [el("strong", { text: `${t.name}: ` }), cited(t.description), citeButtons(uncited(t.paper_refs, t.description))]))));
   }
   const lists = [
     ["Common methodologies", s.methodologies],
@@ -532,7 +546,7 @@ function renderSynthesis() {
   }
   if (s.future_directions.length) section("Suggested future research directions", pointList(s.future_directions));
   if (s.reading_order.length) {
-    section("Recommended reading order", el("ol", { class: "point-list" }, s.reading_order.map((i) => el("li", {}, [i.reason, citeButtons([i.paper_ref])]))));
+    section("Recommended reading order", el("ol", { class: "point-list" }, s.reading_order.map((i) => el("li", {}, [cited(i.reason), citeButtons([i.paper_ref])]))));
   }
   if (s.available && s.notes.length) section("Synthesis notes", el("ul", {}, s.notes.map((n) => el("li", { text: n }))));
 }

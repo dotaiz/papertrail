@@ -32,6 +32,7 @@ _EVIDENCE_TEXT = {
 
 _MD_SPECIAL = re.compile(r"([\\\[\]`*|])")
 _MD_MARKER = re.compile(r"\\\[(\d+(?:, \d+)*)\\\](?![:(])")
+_INLINE_REFS = re.compile(r"\[(\d+(?:, \d+)*)\]")
 
 
 def _md(text: str) -> str:
@@ -68,14 +69,14 @@ def _md_line(text: str) -> str:
     return _MD_LINE_START.sub(escape, _md(text))
 
 
-def _md_cited(text: str) -> str:
+def _md_cited(text: str, *, line_start: bool = True) -> str:
     """Like ``_md``, for prose that carries reference numbers such as [3] or [3, 9].
 
     Those numbers were written by ``CitationChecker`` and are kept readable. One
     followed by a colon or an opening parenthesis stays escaped: a colon would define
     a link target and a parenthesis would make the number itself a link.
     """
-    return _MD_MARKER.sub(r"[\1]", _md_line(text))
+    return _MD_MARKER.sub(r"[\1]", _md_line(text) if line_start else _md(text))
 
 
 def _older(paper: Paper) -> str:
@@ -83,15 +84,18 @@ def _older(paper: Paper) -> str:
     return ", older work outside the requested year range" if paper.outside_window else ""
 
 
-def _cite(refs: list[int]) -> str:
-    return f" [{', '.join(str(r) for r in refs)}]" if refs else ""
+def _cite(refs: list[int], text: str = "") -> str:
+    """The references named after a statement: those its own text does not already show."""
+    shown = {int(n) for group in _INLINE_REFS.findall(text) for n in group.split(", ")}
+    rest = [ref for ref in refs if ref not in shown]
+    return f" [{', '.join(str(r) for r in rest)}]" if rest else ""
 
 
 def _points(points: list[CitedPoint], show_basis: bool = True) -> list[str]:
     lines = []
     for point in points:
         basis = f" _({_BASIS_LABEL[point.basis]})_" if show_basis else ""
-        lines.append(f"- {_md_line(point.text)}{_cite(point.paper_refs)}{basis}")
+        lines.append(f"- {_md_cited(point.text)}{_cite(point.paper_refs, point.text)}{basis}")
     return lines
 
 
@@ -269,16 +273,22 @@ def render_markdown(report: ResearchReport) -> str:
         ]
     if synthesis.foundational:
         lines += ["### Foundational and background work", ""]
-        lines += [f"- [{i.paper_ref}] {_md(i.reason)}" for i in synthesis.foundational] + [""]
+        lines += [
+            f"- [{i.paper_ref}] {_md_cited(i.reason, line_start=False)}"
+            for i in synthesis.foundational
+        ] + [""]
     if synthesis.evolution:
         lines += ["### Year-by-year evolution", ""]
         lines += [
-            f"- **{y.year}:** {_md(y.summary)}{_cite(y.paper_refs)}" for y in synthesis.evolution
+            f"- **{y.year}:** {_md_cited(y.summary, line_start=False)}"
+            f"{_cite(y.paper_refs, y.summary)}"
+            for y in synthesis.evolution
         ] + [""]
     if synthesis.themes:
         lines += ["### Major research themes", ""]
         lines += [
-            f"- **{_md(t.name)}:** {_md(t.description)}{_cite(t.paper_refs)}"
+            f"- **{_md(t.name)}:** {_md_cited(t.description, line_start=False)}"
+            f"{_cite(t.paper_refs, t.description)}"
             for t in synthesis.themes
         ] + [""]
     sections = [
@@ -310,7 +320,7 @@ def render_markdown(report: ResearchReport) -> str:
     if synthesis.reading_order:
         lines += ["### Recommended reading order", ""]
         lines += [
-            f"{n}. [{i.paper_ref}] {_md(i.reason)}"
+            f"{n}. [{i.paper_ref}] {_md_cited(i.reason, line_start=False)}"
             for n, i in enumerate(synthesis.reading_order, 1)
         ] + [""]
     if synthesis.available and synthesis.notes:
