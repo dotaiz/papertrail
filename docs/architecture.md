@@ -2,6 +2,26 @@
 
 PaperTrail is one agent that runs a fixed sequence of skills. The web interface, the command line and the optional MCP server are thin layers over the same `ResearchAgent.run()` call, so they cannot drift apart.
 
+```mermaid
+flowchart TD
+    UI[Web interface] --> Agent
+    CLI[Command line] --> Agent
+    MCP[MCP server, optional] --> Agent
+
+    subgraph Agent[Research agent]
+        direction TB
+        S1[Topic understanding] --> S2[Query generation] --> S3[Literature search]
+        S3 --> S4[Duplicate detection] --> S5[Relevance scoring] --> S5b[Impact signals] --> S6[Citation verification]
+        S6 --> S7[Summarization] --> S8[Synthesis and gap analysis] --> S9[Report and export]
+    end
+
+    S3 --> Academic[Academic providers: OpenAlex, Crossref, arXiv, Europe PMC, Semantic Scholar]
+    S6 --> Registries[DOI registries: Crossref, DataCite, doi.org]
+    S1 & S5 & S7 & S8 --> LLM[LLM interface: OpenAI or Anthropic]
+    Academic & Registries --> HTTP[Shared HTTP client: allowlist, rate limits, retries, cache]
+    S9 --> Store[(Local sessions and cache)]
+```
+
 ## Design goals
 
 1. **Traceable output.** Every paper and every statement can be followed back to an API response.
@@ -125,3 +145,23 @@ The page is plain HTML, CSS and JavaScript with no framework and no build step. 
 | An LLM call fails, is refused, or is cut off | That step falls back or is omitted; the reason is listed under limitations |
 | LLM output does not match the schema | One retry, then treated as a failed call |
 | Unexpected error in the web server | A generic message to the page; details go to the server log only |
+
+## Project structure
+
+```
+src/papertrail/
+  agent/      the orchestrating research agent
+  skills/     topic, queries, search, dedupe, relevance, impact, verify,
+              summarize, synthesis, gaps, report, export
+  providers/  academic/ (one module per source) and llm/ (OpenAI, Anthropic)
+  core/       configuration, HTTP client, cache, session store, text safety, allowlist
+  models/     typed data models (papers, requests, reports)
+  ui/         local web server and static page
+  tools/      optional MCP server
+  cli.py      command-line interface
+tests/        mocked-API and fake-LLM tests, plus live tests behind a marker
+docs/         architecture, decisions, validation record
+examples/     a real report and a Python usage example
+```
+
+The reasoning behind the main choices is in [`decisions.md`](decisions.md).

@@ -18,6 +18,15 @@ papertrail research "retrieval-augmented generation for clinical question answer
 - The impact levels were computed from OpenAlex citation and venue data as it stood that day.
 - The summaries, relevance explanations and literature synthesis were written by the LLM from abstracts only. Nobody has checked them against the full papers. Treat the file as a demonstration of the output format, not as a vetted literature review.
 
+Its first rows:
+
+| # | Relevance | Impact | Year | Title | Verification |
+|---|---:|---|---|---|---|
+| [1] | 99/100 | Too early to tell | 2026 | Mitigating Hallucinations in Medical Question Answering on ESC Cardiology Guidelines: Evaluation and Retrieval Optimization | verified |
+| [2] | 96/100 | High impact | 2026 | Improving Reliability and Explainability of Medical Question Answering Through Atomic Fact-Checking in Retrieval-Augmented Large Language Models: Creation and Validation Study | verified |
+| [3] | 95/100 | Moderate impact | 2026 | Authentic Sources, Potentially Unsafe Conclusions: Evidence Traceability Does Not Ensure Clinical Reliability in Retrieval-Augmented Generation for Perioperative IBD | verified |
+| [8] | 87/100 | Exceptional impact | 2024 | Benchmarking Retrieval-Augmented Generation for Medicine | verified |
+
 Running the same command again will give somewhat different results: new papers are published, and LLM scores vary a little from run to run.
 
 ## `run_research.py`

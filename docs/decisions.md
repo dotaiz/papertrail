@@ -66,7 +66,7 @@ The original brief allowed optional web search. It was left out of this version:
 
 Researchers asked for "good" papers, not only on-topic ones. Folding citations into the 0 to 100 score would have broken its meaning (a famous off-topic paper would outrank an obscure on-topic one) and made the breakdown unexplainable. Impact is therefore a separate level with its own stated basis, used for a filter, a sort order, a "Where to start" list and to break ties between equally relevant papers.
 
-The rules are fixed in code and no LLM is involved, so the same data always gives the same level. They combine two things because each fails where the other works: a paper's own citations are the better evidence but take years to arrive, while the venue's citation rate is available on the day of publication but says little about the individual paper. Thresholds were set by looking at real result sets (for example ACL, ICSE and JMIR venues land in "high", Scientific Reports in "moderate", unindexed journals in "low") and are documented in the README. Membership of the CWTS core list acts as a floor of "moderate", because venue citation rates in OpenAlex are occasionally wrong for well-established journals.
+The rules are fixed in code and no LLM is involved, so the same data always gives the same level. They combine two things because each fails where the other works: a paper's own citations are the better evidence but take years to arrive, while the venue's citation rate is available on the day of publication but says little about the individual paper. Thresholds were set by looking at real result sets (for example ACL, ICSE and JMIR venues land in "high", Scientific Reports in "moderate", unindexed journals in "low") and are documented in [`how-it-works.md`](how-it-works.md). Membership of the CWTS core list acts as a floor of "moderate", because venue citation rates in OpenAlex are occasionally wrong for well-established journals.
 
 Impact has one further, indirect effect. Only some candidates can be given an LLM relevance assessment, and choosing them by keyword match alone was found to leave out a directly relevant benchmark paper with over a thousand citations. A fifth of the assessment places are therefore kept for the most cited of the remaining candidates (at least 10 citations, with an abstract). This changes which papers are assessed, never the score they receive.
 
@@ -84,7 +84,7 @@ The web page has no login, which is right for a single-user tool on one machine 
 
 ## 19. Token use is recorded, prices are not
 
-Each session records the input and output tokens its LLM provider reported, and shows them in the search record. PaperTrail does not turn them into money: prices differ by model, change over time and are not available from either API. The README gives measured token counts for a typical session and dated prices for the default models so that a reader can do the multiplication.
+Each session records the input and output tokens its LLM provider reported, and shows them in the search record. PaperTrail does not turn them into money: prices differ by model, change over time and are not available from either API. [`models-and-cost.md`](models-and-cost.md) gives measured token counts for typical sessions and dated prices for the default models so that a reader can do the multiplication.
 
 ## 20. Text is compared in every script
 
